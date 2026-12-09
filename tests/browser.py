@@ -21,7 +21,15 @@ with tempfile.TemporaryDirectory() as data:
             doc.goto(url); doc.get_by_label('Doctor password').fill('doctor-demo-123');doc.get_by_label('Assistant password').fill('assistant-demo-123');doc.get_by_role('button',name='Initialize clinic').click()
             def login(page, role, password, device):
                 page.get_by_label('Account').select_option(role);page.get_by_label('Password',exact=True).fill(password);page.get_by_label('Device name').fill(device);page.get_by_role('button',name='Sign in').click();expect(page.get_by_text('Connected',exact=True)).to_be_visible()
-            login(doc,'doctor','doctor-demo-123','Doctor PC');assistant.goto(url);login(assistant,'assistant','assistant-demo-123','Packing monitor')
+            login(doc,'doctor','doctor-demo-123','Doctor PC')
+            expect(doc.get_by_role('heading',name='First-run setup')).to_be_visible()
+            expect(doc.get_by_role('heading',name='Network access')).to_be_visible()
+            expect(doc.get_by_role('heading',name='Virtual workstation',exact=True)).to_be_visible()
+            doc.get_by_role('button',name='Finish setup').click()
+            expect(doc.get_by_role('heading',name='Clinic deployment')).to_be_visible()
+            assistant.goto(url);login(assistant,'assistant','assistant-demo-123','Packing monitor')
+            expect(doc.get_by_text('Packing monitor',exact=True)).to_be_visible(timeout=15000)
+            expect(assistant.get_by_role('button',name='Workstations & Devices')).to_have_count(0)
             doc.get_by_role('button',name='Medicines',exact=True).click();doc.get_by_role('button',name='+ Add medicine').click();doc.get_by_label('Brand',exact=True).fill('Paracetamol');doc.get_by_label('Generic',exact=True).fill('Demo generic');doc.get_by_label('Strength',exact=True).fill('500 mg');doc.get_by_label('Dosage form').fill('Tablet');doc.get_by_label('Pack unit').fill('tablet');doc.get_by_role('button',name='Save medicine').click();expect(doc.get_by_text('Paracetamol',exact=True)).to_be_visible()
             doc.get_by_role('button',name='Prescriptions',exact=True).click();doc.get_by_label('Patient / visit name').fill('Synthetic patient');search=doc.get_by_role('combobox');search.fill('paracetaol');expect(doc.get_by_role('option')).to_have_count(1);search.press('ArrowDown');search.press('Enter');
             for label,val in [('Dose','Test dose'),('Route','Test route'),('Frequency','Test frequency'),('Duration','Test duration'),('Pack quantity','2')]:doc.get_by_label(label,exact=label!='Pack quantity').fill(val)
@@ -33,6 +41,6 @@ with tempfile.TemporaryDirectory() as data:
             assistant.set_viewport_size({'width':390,'height':844});expect(assistant.get_by_role('button',name='Packing queue')).to_be_visible();assert assistant.evaluate('document.documentElement.scrollWidth <= innerWidth')
             assert not errors,errors
             browser.close()
-            print('PASS: two browser sessions; setup; catalogue; typo search; issue; live preview; pack; amend; review; repack; permissions; mobile width')
+            print('PASS: first-run deployment setup; connected sessions; two browser sessions; catalogue; typo search; issue; live preview; pack; amend; review; repack; permissions; mobile width')
     finally:
         server.terminate();server.wait(timeout=10)

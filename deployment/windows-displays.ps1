@@ -1,8 +1,12 @@
-param([ValidateSet('detect','identify','place')][string]$Action='detect',[string]$Monitor='', [int]$ProcessId=0)
+param([ValidateSet('detect','identify','place','inputs')][string]$Action='detect',[string]$Monitor='', [int]$ProcessId=0)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $screens=@([System.Windows.Forms.Screen]::AllScreens)
+if($Action -eq 'inputs'){
+  @(Get-PnpDevice -PresentOnly | Where-Object { $_.Class -in @('Keyboard','Mouse') } | ForEach-Object { @{id=$_.InstanceId;name=$_.FriendlyName;kind=$_.Class} }) | ConvertTo-Json -Compress
+  exit
+}
 if($Action -eq 'detect'){
   @($screens | ForEach-Object { @{id=$_.DeviceName;name="$($_.DeviceName) ($($_.Bounds.Width)x$($_.Bounds.Height))";primary=$_.Primary;x=$_.Bounds.X;y=$_.Bounds.Y;width=$_.Bounds.Width;height=$_.Bounds.Height} }) | ConvertTo-Json -Compress
   exit

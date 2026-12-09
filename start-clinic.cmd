@@ -6,6 +6,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Open http://127.0.0.1:8080 in your browser. Keep this window open.
-node server.mjs
+echo Starting the clinic server and Windows workstation helper. Keep this window open.
+node deployment/launch.mjs
 pause

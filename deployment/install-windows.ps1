@@ -22,7 +22,7 @@ $config|ConvertTo-Json|Set-Content (Join-Path $InstallDir 'clinic-config.json') 
 # The Windows task starts after login; a true pre-login boot service is deliberately deferred.
 $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 foreach($item in @(@('Server','run-server.ps1'),@('Workstation','run-workstation.ps1'),@('Tray','clinic-tray.ps1'))){
- $script=Join-Path $InstallDir ('deployment\'+$item[1]);$args="-NoProfile -WindowStyle Hidden -File `"$script`" -InstallDir `"$InstallDir`""
+ $script=Join-Path $InstallDir ('deployment\'+$item[1]);$args="-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File `"$script`" -InstallDir `"$InstallDir`""
  $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $args -WorkingDirectory $InstallDir
  $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
  $p=New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
