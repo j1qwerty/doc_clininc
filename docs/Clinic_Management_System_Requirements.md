@@ -4,7 +4,7 @@
 
 Requirements, deployment architecture and implementation stages
 
-Version 0.1 \| 8 December 2026 \| Planning baseline
+Version 0.2 \| 8 December 2026 \| Planning baseline
 
 ## Purpose
 
@@ -31,6 +31,7 @@ Core requirements and deployment goals reflect the discussion to date. Detailed 
 - [9. Additional modules](#9-additional-modules)
 - [10. Implementation stages](#10-implementation-stages)
 - [11. Acceptance and open decisions](#11-acceptance-and-open-decisions)
+- [12. Prescription amendments and live assistant workspace](#12-prescription-amendments-and-live-assistant-workspace)
 
 ## 1. Scope and roles
 
@@ -71,7 +72,7 @@ No cloud hosting, public internet exposure, patient portal, online pharmacy, pay
 
 **RX-06 Review and issue.** Show selected items and patient/visit identity in one compact review panel. Allow edits or removal before issuing. Send to assistant only on explicit confirmation and only show success after the server commits the record. Guard against duplicate submissions.
 
-**RX-07 Changes after issue.** If the doctor corrects or cancels a prescription, preserve the original issued version, author, time and reason. Notify the assistant immediately. If packing has already occurred, use a documented correction/return workflow rather than silently changing the record.
+**RX-07 Changes after issue.** Doctor may amend any issued prescription, including packed or closed records. Preserve earlier versions and notify the assistant immediately. Reopen amended records for review; handle cancellations and prior packing using Section 12.
 
 **RX-08 Doctor home.** Display current draft and active prescriptions with status, elapsed time and packing confirmation. Remove packed/cancelled items from the default active view, with a history link. Do not require the doctor to navigate away from entry to check completion.
 
@@ -85,7 +86,7 @@ No cloud hosting, public internet exposure, patient portal, online pharmacy, pay
 
 **PK-04 Unavailable or incorrect items.** Allow the assistant to flag a shortage, unclear instruction or discrepancy with a reason. Keep the prescription in the active queue and alert the doctor. The assistant cannot change the prescribed drug or dosage to resolve the problem.
 
-**PK-05 Completion.** On successful packing, record the user, workstation, time and prescription version. Remove the item from the default active queue on both interfaces and show it in history. If the request fails, keep it pending and show a retry option.
+**PK-05 Completion.** On successful packing, record the user, workstation, time and prescription version. Remove it from the active queue and retain it in history. Reopen it if amended (Section 12). On failure, keep it pending and offer retry.
 
 **PK-06 Concurrent clients.** If the assistant opens the VM and a phone at the same time, both display the same records. Use version checks and atomic updates so a stale client cannot confirm an amended prescription or create duplicate completion records.
 
@@ -234,7 +235,7 @@ Use the actual PC, two monitors and two USB input pairs. Test VirtualBox + Lubun
 
 ### Stage 1 — Core clinic application
 
-Build local backend and database, two accounts and doctor-managed permissions, medicine catalogue and change history, fast fuzzy search, prescription entry/issue, assistant queue/packing, history, version checks and real-time synchronization. Provide responsive UI and basic LAN connectivity, authentication and backup. Deliver a usable end-to-end application with representative test data.
+Build local backend and database, two accounts and doctor-managed permissions, medicine catalogue and change history, fast fuzzy search, prescription entry/issue, assistant queue/packing, history, version checks and real-time synchronization. Include prescription amendments, persistent alerts and the live assistant workspace preview (Section 12). Deliver responsive UI, LAN access, authentication and backup with test data.
 
 ### Stage 2 — Deployment and workstation management
 
@@ -276,3 +277,37 @@ Confirm actual Windows edition/licensing, RAM, CPU, SSD, virtualization, display
 Doctor to approve patient identifiers, medicine units, prescription fields, cancellation/return rules, default assistant permissions, retention and security requirements. Confirm stock deduction, pricing/tax, bill and prescription templates, file types, appointment rules and applicable clinical/legal requirements before later stages.
 
 Technical defaults are proposals, not tested guarantees. Review VirtualBox and Lubuntu redistribution terms before bundling; if USB capture or kiosk isolation fails, retain the same application and deploy the assistant on a separate LAN device.
+
+
+## 12. Prescription amendments and live assistant workspace
+
+These are mandatory Stage 1 requirements, not optional later modules. The implementation and verification checklist must include each new ID. Stage 0 may demonstrate live view-state synchronization and update events with mock records. Stage 3 must honor the revision-aware stock reconciliation rules.
+
+### 12.1 Amend existing prescriptions
+
+**RX-09 Amend any prescription.** Provide an Edit / Amend action from the doctor’s active list and prescription history. Allow changes to issued, pending, packing, packed and any subsequently introduced closed prescriptions. Amendments may add or remove medicines, change dose, strength, instructions or pack quantity. Show a review of changes and require explicit confirmation and a reason before saving. Never overwrite the original issued record.
+
+**RX-10 Version and reopen.** Keep the same prescription ID with a new revision number, editor, timestamp and reason. An amendment to a packed or closed prescription must return it to both active lists as Update pending. Preserve prior completion events against their original versions. Draft edits are not sent until confirmed. A cancelled record stays cancelled unless the doctor explicitly reissues it through a separate authorized action.
+
+**PK-07 Immediate update alert.** Push every committed amendment to all active assistant sessions via SignalR. Briefly pulse or highlight the affected card, place it in a prominent Updated group, and show a persistent Update pending label, even if the prior version was packed or closed. Do not use rapid flashing; support reduced motion and visible text. Keep the alert until the assistant explicitly acknowledges the latest revision. If offline, restore all unresolved alerts after reconnect.
+
+**PK-08 Review changes before packing.** Show the current prescription and a clear before/after comparison against the last reviewed revision. Identify added, removed and modified items, including old and new quantities and instructions. Do not silently carry forward packing confirmation for changed items. The assistant must review the changes, reconcile already packed medicines and confirm the current revision. Acknowledge update and Mark packed are separate actions.
+
+**PK-09 Safe reconciliation.** If medicines were already prepared or handed to the patient, flag this for reconciliation with the doctor. Do not automatically repeat the full pack, deduct stock again, or assume medicines were returned. Record any additional packing, removal, return or discrepancy separately. Later inventory integration must apply only verified differences, atomically and without duplicate movements.
+
+**PK-10 Race and reconnect protection.** If a new revision arrives while packing or reviewing, invalidate outdated confirmation and show the newer revision. A stale Mark packed request must be rejected by the server. Track acknowledgements and packing by revision; never clear a newer alert using an older acknowledgement. Resynchronize on reconnect and preserve all revisions and audit events.
+
+
+### 12.2 Doctor view of assistant workspace
+
+**RX-11 View assistant workspace.** Add an always-accessible View assistant screen action on the doctor’s main interface. Open a read-only side panel or expandable modal without discarding the doctor’s prescription draft. Display only the main application content currently visible to the assistant, not the Windows or Linux desktop, browser chrome, system tray, other apps or notifications outside the clinic app.
+
+**RX-12 Follow the actual active view.** The preview must show which assistant device is being viewed, its current application page, displayed queue/cards in their current order, opened or expanded prescriptions, selected record, filters, pagination and visible application dialogs as applicable. Follow changes to the active view and relevant packing state live. A generic copy of the pending queue is insufficient. Do not remotely click, type, navigate or otherwise control the assistant’s session.
+
+**RX-13 Multiple devices and offline states.** Default to the designated assistant workstation when connected. If several assistant devices are active, allow the doctor to select which session to preview, including a tablet or phone. Display device name, connection state and last update time. Clearly mark stale or disconnected views and never present them as live. Close the preview without affecting the assistant or doctor workflow.
+
+**SYS-06 Application-level view synchronization.** Prefer sending a minimal, authorized view-state snapshot and updates from the assistant client via the server, then rendering a read-only version of the same main-content components on the doctor’s screen. Include displayed record IDs and layout state; do not capture the entire OS screen, keyboard input, passwords or unrelated content. Enforce doctor-only access server-side; stop subscriptions when a device is revoked. No paid screen-sharing service is required. The preview must work on VM and LAN clients.
+
+**A-09 Acceptance: amendments.** Issue and pack a test prescription, then amend it from history. Confirm the original revision and packing event remain in history; both queues show Update pending; the assistant sees the highlighted card and before/after changes. Test disconnected clients, repeated amendments, stale confirmations, acknowledgement and repacking without duplicate stock movements.
+
+**A-10 Acceptance: assistant preview.** Open different prescriptions, change filters and open/close details on the assistant session. Verify the doctor’s preview follows the displayed application content without interfering with either user’s input. Switch between two assistant devices; disconnect and revoke a device. Verify stale status, doctor-only authorization and preservation of the doctor’s draft.
