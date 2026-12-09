@@ -2,7 +2,7 @@
 
 Local-first clinic management application for one doctor and one assistant.
 
-**Status:** v0.2.1, consolidated Stage 1 + Stage 2 development build for local evaluation, not approved for clinical use. Stage 0 physical workstation validation is outstanding. Use synthetic data until security, browser, hardware and clinical workflow acceptance are complete.
+**Status:** v0.3.0, Stage 1–3 development build for local evaluation, not approved for clinical use. Stage 0 physical workstation validation is outstanding. Use synthetic data until security, browser, hardware and clinical workflow acceptance are complete.
 
 ## Run on Windows
 
@@ -62,4 +62,10 @@ Records are in `data/clinic.sqlite` by default. Set `CLINIC_DATA` to a protected
 
 ## Roadmap
 
-See `docs/IMPLEMENTATION_CHECKLIST.md` for what is implemented, verified and blocked. No inventory deduction, patient profiles, billing or bookings have been implemented; those belong to later stages. Stage 2 development tools are included; physical Windows/VirtualBox and browser testing, native pre-login Windows service, complete installer and production security acceptance remain outstanding.
+See `docs/IMPLEMENTATION_CHECKLIST.md` for what is implemented, verified and blocked. Inventory and patient/visit records are included. Billing, files/printing and bookings belong to Stages 4–5. Stage 2 development tools are included; physical Windows/VirtualBox and browser testing, native pre-login Windows service, complete installer and production security acceptance remain outstanding.
+
+## Stage 3: Inventory and patients
+
+Open **Inventory** to record batches, opening balances, receipts, issues, adjustments and verified returns. Tracking and packing deduction are opt-in per medicine and require doctor confirmation of physical stock and policy. For tracked medicines the assistant reviews actual suggested batches and confirms packing. Amendments debit only additional units; reducing/removing medicines or cancelling never creates a return. Open **Patients** to create/search profiles and visits; each prescription links to a visit. Quick and legacy free-text visits stay unlinked until the doctor verifies identity. Private notes are doctor-only. New assistant permissions default off. See [Stage 3 guide](docs/STAGE3_GUIDE.md). Back up the SQLite database before upgrade; Stage 1/2 schema changes are additive. See [handoff prompt](docs/NEXT_AGENT_PROMPT.md) for Stages 4 and 5.
+
+CI tests run only for a push whose head commit message contains `[CI]` or via manual workflow dispatch. Ordinary pushes skip the test jobs.

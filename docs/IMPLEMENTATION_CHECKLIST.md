@@ -72,3 +72,14 @@ The original 15 commits are replayed onto the remote prototype history. Their tr
 - SYS-05: fail closed on the small earlier remote POC schema, preserve existing records, document upgrade instructions.
 
 Local verification: eight Node test groups pass; all JavaScript and guest shell syntax checks pass. Browser test is expanded to cover setup and connected sessions. Local Chromium navigation remains blocked by environment policy; GitHub Actions is configured to run browser checks on its own runner. Windows script parse checks are also configured. Physical hardware, Windows installer execution, exact VM fullscreen/input isolation, certificate trust and clinical acceptance are not verified. Native pre-login Windows service, prebuilt VM provisioning, QR generation, press-to-identify input and fully automated installer are not implemented. A setup preference saved in the wizard does not mean those physical gates passed.
+
+## Stage 3 development update (v0.3.0)
+
+| Requirement | Implementation | Verification / outstanding |
+|---|---|---|
+| EXT-01, PK-09, A-03, A-09 | Batch ledger (opening, receipt, issue, adjustment, verified linked return), expiry, supplier, threshold, opt-in tracking, confirmed FEFO plan, atomic revision-aware additional deduction, no automatic restock | Node regression tests cover expiry, permissions, idempotency, stale plans/shortages, retained prior pack, reductions, returns, removals, cancellations and restart. Actual stock units, physical reconciliation and approval required; manual batch override and partial packing deferred. |
+| EXT-02 | Stable patient IDs, searchable minimal profiles, duplicate guard, archive, doctor-only notes, visits and linked prescription history, additive migration of existing prescriptions to unlinked visits | Node regression tests cover privacy, permissions, duplicates, stale updates and verified linkage; clinic must approve demographics and retention. |
+| PER-01–03, UI-01–03, SYS-06 | Separate permissions default off, responsive inventory/patient screens, patient selection in composer, batch confirmation, read-only visible-record preview | Browser scenario expanded; check latest CI. Native hardware and usability acceptance remain outstanding. |
+| SYS-01–03, DEP-01 | Same database, auditable movements, Windows installer includes new modules, no runtime dependencies | API tests run on synthetic DB; verify real backup and upgrade drill. |
+
+SSE heartbeat crash fixed (removed an out-of-scope request reference); test jobs now require `[CI]` in the triggering commit message or manual workflow dispatch. No routine commit triggers actual test jobs. See Stage 3 guide for policy decisions and local steps. Stage 4 and Stage 5 are not implemented. See `NEXT_AGENT_PROMPT.md` for handoff.
