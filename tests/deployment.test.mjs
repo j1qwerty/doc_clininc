@@ -31,4 +31,5 @@ test('stage 2: managed LAN, single-use pairing, role binding, revoke and indepen
  assert.equal((await req('deployment/network','PUT',{enabled:false},d)).status,200);
  assert.equal((await req('deployment/network','GET',null,d)).data.lan.enabled,false);
  assert.equal((await req('me','GET',null,d)).status,200);assert.equal((await req('setup','GET',null,null,vm)).status,200);
+ assert.equal((await req('backup/settings','GET',null,a)).status,403);assert.equal((await req('backup/settings','PUT',{enabled:false},d)).status,200);assert.equal((await req('backup/settings','GET',null,d)).data.enabled,false);assert.equal((await req('backup','POST',{},d)).status,200);assert.ok((await req('backup/settings','GET',null,d)).data.last);
 });
