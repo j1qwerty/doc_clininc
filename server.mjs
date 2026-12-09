@@ -52,7 +52,7 @@ const server=http.createServer(async(req,res)=>{
  if(attempt.until<Date.now()){attempt.n=0;attempt.until=Date.now()+60000}if(++attempt.n>30)fail(429,'Too many attempts');loginAttempts.set(ip,attempt);
  const b=await body(req),role=b.role;if(!Object.hasOwn(passwords,role)||!same(b.code,passwords[role]))fail(401,'Invalid access code');
  const old=token(req);if(old){sessions.delete(old);views.delete(old)}
- const t=randomBytes(32).toString('hex');sessions.set(t,{role,expires:Date.now()+12*3600000});res.setHeader('Set-Cookie','clinic='+t+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200');return send(res,200,{role});
+ const t=randomBytes(32).toString('hex');sessions.set(t,{role,viewId:randomBytes(8).toString('hex'),expires:Date.now()+12*3600000});res.setHeader('Set-Cookie','clinic='+t+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200');return send(res,200,{role});
  }
  const s=getSession(req);if(!s)fail(401,'Sign in');const doctor=s.role==='doctor';
  if(p==='/api/logout'&&m==='POST'){sessions.delete(token(req));views.delete(token(req));res.setHeader('Set-Cookie','clinic=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(res,200,{ok:true})}
@@ -71,8 +71,8 @@ const server=http.createServer(async(req,res)=>{
  if(m==='PUT'&&!action){if(!doctor)fail(403,'Doctor only');const b=await body(req),value=normalize(b);if(!value.reason)fail(400,'Amendment reason required');const r=tx(()=>{const old=getRx(id);if(b.version!==old.version)fail(409,'Prescription changed. Reload before editing.');const v=old.version+1;db.prepare("UPDATE rx SET version=?,status='updated',body=?,updated=? WHERE id=?").run(v,JSON.stringify(value),now(),id);audit(id,v,'amended',value);return unpack(getRx(id))});return send(res,200,r)}
  if(m==='POST'&&action==='pack'){if(doctor)fail(403,'Assistant only');const b=await body(req);const r=tx(()=>{const old=getRx(id);if(b.version!==old.version||old.status==='packed')fail(409,'Prescription changed or already packed. Review current revision.');if(b.confirmed!==true)fail(400,'Confirm review and reconciliation');db.prepare("UPDATE rx SET status='packed',updated=? WHERE id=?").run(now(),id);audit(id,old.version,'packed',JSON.parse(old.body));return unpack(getRx(id))});return send(res,200,r)}
  }
- if(p==='/api/view'&&m==='POST'){if(doctor)fail(403,'Assistant only');const b=await body(req);views.set(token(req),{device:String(b.device||'Assistant').slice(0,80),page:b.page==='history'?'history':'queue',open:Array.isArray(b.open)?b.open.filter(Number.isSafeInteger).slice(0,100):[],visible:Array.isArray(b.visible)?b.visible.filter(Number.isSafeInteger).slice(0,100):[],at:Date.now()});return send(res,200,{ok:true})}
- if(p==='/api/view'&&m==='GET'){if(!doctor)fail(403,'Doctor only');return send(res,200,[...views.entries()].filter(([t,v])=>sessions.get(t)?.expires>Date.now()&&Date.now()-v.at<15000).map(([t,v])=>({key:t.slice(0,12),...v})))}
+ if(p==='/api/view'&&m==='POST'){if(doctor)fail(403,'Assistant only');const b=await body(req);views.set(token(req),{device:String(b.device||'Assistant').slice(0,80),page:['queue','history','catalogue'].includes(b.page)?b.page:'queue',open:Array.isArray(b.open)?b.open.filter(Number.isSafeInteger).slice(0,100):[],visible:Array.isArray(b.visible)?b.visible.filter(Number.isSafeInteger).slice(0,100):[],at:Date.now()});return send(res,200,{ok:true})}
+ if(p==='/api/view'&&m==='GET'){if(!doctor)fail(403,'Doctor only');return send(res,200,[...views.entries()].filter(([t,v])=>sessions.get(t)?.expires>Date.now()&&Date.now()-v.at<15000).map(([t,v])=>({key:sessions.get(t).viewId,...v})))}
  fail(404,'Not found');
  }catch(e){if(!res.headersSent)send(res,e.status||500,{error:e.status?e.message:'Server error'});else res.end();if(!e.status)console.error(e)}
 });
