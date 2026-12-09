@@ -1,17 +1,9 @@
-# Doc Clinic
+# Doc Clinic POC
 
-Local-first clinic management application for one doctor and one assistant.
+First cloneable, dependency-free test build, independent of the earlier offline Stage 1/2 bundle. Synthetic data only; not approved for clinical use.
 
-## Repository status
+## Install and run
 
-This is the initial repository commit. The Stage 1 and Stage 2 source code and its original local Git history have not yet been imported.
+Install Git and Node.js 22.16+ (22 LTS or 24 LTS). Clone this repo, open its folder and run `npm start`. Open http://127.0.0.1:8080. The terminal displays two distinct temporary access codes. Use separate browser profiles or an incognito window for Doctor and Assistant. No npm install, database service, .NET or VM is needed for this first test. The SQLite database is stored under `data/`, excluded from Git.
 
-## Project scope
-
-- Fast typo-tolerant medicine search and prescription creation.
-- Real-time assistant packing queue, amendment alerts and revision history.
-- Doctor-managed permission delegation and read-only assistant workspace preview.
-- Local SQLite storage, optional LAN access and device pairing.
-- Windows workstation management with optional VirtualBox/Lubuntu kiosk deployment, subject to physical hardware validation.
-
-The development build is intended for synthetic-data testing only until browser, hardware, security and clinical acceptance are complete.
+The first backend commit is followed by the web UI and test instructions. See `docs/LOCAL_TEST.md` when available.
