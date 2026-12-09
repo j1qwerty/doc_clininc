@@ -83,3 +83,7 @@ Local verification: eight Node test groups pass; all JavaScript and guest shell 
 | SYS-01–03, DEP-01 | Same database, auditable movements, Windows installer includes new modules, no runtime dependencies | API tests run on synthetic DB; verify real backup and upgrade drill. |
 
 SSE heartbeat crash fixed (removed an out-of-scope request reference); test jobs now require `[CI]` in the triggering commit message or manual workflow dispatch. No routine commit triggers actual test jobs. See Stage 3 guide for policy decisions and local steps. Stage 4 and Stage 5 are not implemented. See `NEXT_AGENT_PROMPT.md` for handoff.
+
+## Stage 4 preparation (v0.3.0 remains current)
+
+See `STAGE4_5_IMPLEMENTATION_PLAN.md` for milestone IDs and acceptance gates. EXT-03 / task 4.1: isolated synthetic billing arithmetic and handover allocation validation added in `billing-core.mjs`. Four Node 22.16 unit tests passed locally on the exact committed files. This is a partial foundation only: persisted handover events, reconciliation against stock and packing history, transactional allocation, pricing and invoice APIs, UI and authorization are not implemented. The helper is not imported by the server and cannot enable real billing. Full local checkout is blocked by DNS; no new full regression or browser run was performed. Stage 4 and 5 remain open.
