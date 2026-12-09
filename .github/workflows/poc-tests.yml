@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   api:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[CI]')
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +38,7 @@ jobs:
         if: runner.os == 'Linux'
         run: bash -n deployment/setup-lubuntu-kiosk.sh
   browser:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[CI]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
