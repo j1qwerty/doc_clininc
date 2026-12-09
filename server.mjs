@@ -5,7 +5,8 @@ import {randomBytes, scryptSync, timingSafeEqual, randomUUID, createHash, random
 import {mkdirSync, readFileSync, existsSync, statSync, writeFileSync, renameSync} from 'node:fs';
 import {resolve, join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {networkInterfaces, platform, totalmem, cpus} from 'node:os';
+import {networkInterfaces} from 'node:os';
+import {registerWorkstations} from './deployment/workstations.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const data=resolve(process.env.CLINIC_DATA || join(root,'data'));mkdirSync(data,{recursive:true});
 const db=new DatabaseSync(join(data,'clinic.sqlite'));db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS users(role TEXT PRIMARY KEY,password TEXT NOT NULL); CREATE TABLE IF NOT EXISTS permissions(key TEXT PRIMARY KEY, enabled INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at TEXT,actor TEXT,action TEXT,detail TEXT);`);
@@ -43,6 +44,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT
 const setting=k=>db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value;
 const saveSetting=(k,v)=>db.prepare('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k,v);
 const registered=req=>{const token=getCookie(req,'clinic_device');return token&&db.prepare("SELECT * FROM devices WHERE secret=? AND state='approved'").get(digest(token))};
+registerWorkstations({route,doctor,assert,setting,saveSetting,audit,data,loopback,now});
 let pairing=null;const pairAttempts=new Map();
 route('POST','/api/devices/code',(u,b)=>{doctor(u);const role=b.role==='doctor'?'doctor':'assistant';const code=String(randomInt(100000,1000000));pairing={hash:digest(code),role,expires:Date.now()+300000};return {code,role,expires:pairing.expires}});
 route('POST','/api/devices/request',(_u,b,req,res)=>{const ip=req.socket.remoteAddress;const a=pairAttempts.get(ip)||{count:0,until:Date.now()+300000};if(a.until<Date.now()){a.count=0;a.until=Date.now()+300000}assert(a.count<8,'Too many pairing attempts',429);a.count++;pairAttempts.set(ip,a);assert(pairing&&pairing.expires>Date.now()&&digest(String(b.code))===pairing.hash,'Invalid or expired pairing code',403);const name=clean(b.name,60),type=clean(b.type,30);assert(name&&type,'Name and device type required');const token=randomBytes(32).toString('hex'),did=id(),role=pairing.role;pairing=null;db.prepare('INSERT INTO devices VALUES(?,?,?,?,?,?,?,?,?,?)').run(did,digest(token),name,type,role,'pending',now(),now(),ip,Date.now()+300000);res.setHeader('Set-Cookie',`clinic_device=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${process.env.CLINIC_TLS_CERT?'; Secure':''}`);audit('device','device.request',{id:did});return {state:'pending'}} ,false);
