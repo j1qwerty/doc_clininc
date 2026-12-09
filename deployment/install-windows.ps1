@@ -10,7 +10,7 @@ $source=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 New-Item -ItemType Directory -Force -Path $InstallDir|Out-Null
 $InstallDir=(Resolve-Path $InstallDir).Path
 if(Test-Path (Join-Path $InstallDir 'server.mjs')){throw 'Existing installation detected. Do not overwrite: back up the database and use the documented manual upgrade procedure.'}
-if($source -ne $InstallDir){foreach($name in @('server.mjs','inventory.mjs','patients.mjs','stage4.mjs','billing-core.mjs','package.json','public','deployment','docs','start-clinic.cmd','README.md')){Copy-Item (Join-Path $source $name) $InstallDir -Recurse -Force}}
+if($source -ne $InstallDir){foreach($name in @('server.mjs','inventory.mjs','patients.mjs','stage4.mjs','stage5.mjs','billing-core.mjs','package.json','public','deployment','docs','start-clinic.cmd','README.md')){Copy-Item (Join-Path $source $name) $InstallDir -Recurse -Force}}
 New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'data')|Out-Null
 # Data and helper secret are limited to the installation account, SYSTEM and administrators.
 & icacls (Join-Path $InstallDir 'data') /inheritance:r /grant:r "$($identity.Name):(OI)(CI)F" 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F'|Out-Null
