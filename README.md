@@ -2,7 +2,7 @@
 
 Local-first clinic management application for one doctor and one assistant.
 
-**Status:** Stage 1 + Stage 2 development build for local evaluation, not approved for clinical use. Stage 0 physical workstation validation is outstanding. Use synthetic data until security, browser, hardware and clinical workflow acceptance are complete.
+**Status:** v0.2.1, consolidated Stage 1 + Stage 2 development build for local evaluation, not approved for clinical use. Stage 0 physical workstation validation is outstanding. Use synthetic data until security, browser, hardware and clinical workflow acceptance are complete.
 
 ## Run on Windows
 
@@ -13,7 +13,7 @@ node --version
 npm start
 ```
 
-Alternatively double-click `start-clinic.cmd`. Open http://127.0.0.1:8080 in a browser. On first run, initialize the two accounts using different passwords of at least 10 characters. Sign in as Doctor, add test medicine entries under Medicines, then create a test prescription. Open an incognito window or another browser profile, sign in as Assistant, and test packing. Both users must use separate browser profiles when on the same computer, because each browser profile has its own login cookie.
+Alternatively double-click `start-clinic.cmd`. On Windows, the launcher starts the server, interactive workstation helper and opens the doctor browser. On other platforms open http://127.0.0.1:8080 manually. Use `npm run server` to run the backend alone. Keep the terminal open while testing. On first run, initialize the two accounts using different passwords of at least 10 characters. Sign in as Doctor. The first login opens Workstations & Devices with a guided setup overview. Select Single PC, LAN, dual monitor or hybrid, click Finish setup, then Open prescriptions. Add synthetic medicine entries under Medicines before creating a test prescription. Open an incognito window or another browser profile, sign in as Assistant, and test packing. Both users must use separate browser profiles when on the same computer, because each browser profile has its own login cookie.
 
 To test an amendment, pack the prescription, go to History on the doctor account, select Amend, change an item or quantity, enter a reason and confirm. The assistant gets a persistent update notice. Review the change and record reconciliation before confirming the new revision. Do not use test packing actions for real medicines.
 
@@ -35,13 +35,17 @@ python -m playwright install chromium
 python tests/browser.py
 ```
 
-The automated backend tests use temporary databases with synthetic records. Browser navigation to localhost was blocked by the development environment policy, so browser test results must be collected on the target PC. Tests are not a clinical certification.
+The automated backend tests use temporary databases with synthetic records. Browser navigation to localhost was blocked in the local development environment. GitHub Actions runs the browser scenario separately; consult the actual run result. Run it on the target PC too. Tests are not a clinical certification.
 
 ## Stage 2 workstation and device management
 
-Open **Workstations & Devices** as doctor. For local Windows helper testing, start `npm run workstation` in a second PowerShell window. It reports real hardware where supported; this is not required for normal local or phone use.
+Open **Workstations & Devices** as doctor. The Windows launcher starts the helper automatically. If using `npm run server`, start `npm run workstation` in a second PowerShell window instead. It reports real hardware where supported; this is not required for normal local or phone use.
 
-See [the Stage 2 deployment guide](docs/DEPLOYMENT_GUIDE.md) for managed LAN, PIN enrollment, host-only VM, Windows login tasks, kiosk setup, certificate trust and manual acceptance. Do not set `HOST=0.0.0.0`; LAN uses a separate listener on a private address (default port 8081). The app can enable/disable it after host configuration. Synthetic HTTP testing only; trusted HTTPS is required for real data.
+See [the Stage 2 deployment guide](docs/DEPLOYMENT_GUIDE.md) for managed LAN, PIN enrollment, host-only VM, Windows login tasks, kiosk setup, certificate trust and manual acceptance. Do not set `HOST=0.0.0.0`; LAN uses a separate listener on a detected private address (default port 8081), with a separate host-only VM listener (8082). Select interfaces and explicitly enable synthetic HTTP testing from the setup page, save, then enable the desired endpoint. Firewall and certificate setup remain host operations. Synthetic HTTP testing only; trusted HTTPS is required for real data.
+
+## Upgrading from the earlier small GitHub prototype
+
+The small v0.1.0 remote POC used a different schema and temporary access codes. This consolidated build imports the original Stage 1/2 implementation, including persistent accounts. If you previously ran the small POC, stop its server and preserve the entire `data` directory by renaming it to `data-poc-backup` before starting this version. The new server refuses to silently open that legacy schema. No automatic migration from that prototype is provided. Do not delete the old data or overwrite the only database. Existing databases created by the original Stage 1/2 bundle use the compatible schema; back them up before upgrading.
 
 ## Database and backup
 

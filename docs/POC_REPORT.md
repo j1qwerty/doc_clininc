@@ -15,3 +15,7 @@ No physical test results or startup benchmarks have been fabricated. VirtualBox 
 ## Stage 2 follow-up
 
 Added a Windows helper protocol and implementation, designated VM commands, monitor detection and placement scripts, PIN enrollment, separately managed LAN/VM endpoints, startup tasks, a tray and guest kiosk script. Automated tests verify API authorization, job delivery/result, pairing approval/role binding, revocation, LAN disable preserving internal access, USB parser and ambiguity checks, and the manual physical validation gate. The Windows native operations have not been executed. No measured VM startup time or proof of independent USB input is available. Keep LAN as fallback; do not enable automatic VM startup/recovery before physical testing.
+
+## Consolidated setup evaluation
+
+Node 22.16 in the Linux development environment: all eight automated test groups passed, including guided setup, persistence, independent listeners and protection of the old prototype schema. Physical Windows/VirtualBox input testing still requires the clinic PC. Browser navigation in the local environment is blocked; a separate GitHub Actions browser job is configured. No startup time or memory benchmark is claimed for the clinic hardware.

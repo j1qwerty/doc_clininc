@@ -60,3 +60,15 @@ The earlier Stage 1 table is preserved as historical baseline; the following rec
 All six Node test subtests passed. JavaScript syntax and guest shell script syntax passed. Playwright was retried and blocked by localhost navigation policy (`ERR_BLOCKED_BY_ADMINISTRATOR`), not a passed test. No Windows/VirtualBox execution or physical device validation has been performed.
 
 See `DEPLOYMENT_GUIDE.md` for exact local steps and limitations. Stage 2 is a development baseline; do not mark it fully accepted or use actual patient records.
+
+## Consolidated v0.2.1 setup update
+
+The original 15 commits are replayed onto the remote prototype history. Their trees are verified byte-for-byte against the local bundle; original commit IDs are recorded in imported commit messages (the new commit SHAs differ because the parent history differs).
+
+- WS-01/WS-04: first local doctor login opens a guided setup overview, including mode preference, detected display cards, hardware diagnostics, VM resources, USB selection and operation results. Native helper is launched automatically on Windows with `npm start`. The UI polls while not editing a form. Actual Windows operation remains unverified.
+- DEP-02/NET-01/NET-02/NET-08: select detected interfaces in app, separately enable/disable LAN and VM endpoints, persist preferences and explicit synthetic HTTP opt-in, show connection errors. New API tests verify persistence, invalid/public address rejection and independent listeners. Certificate trust/firewall remain manual.
+- NET-04/NET-05: list active local/VM/LAN sessions as well as registered devices, display status and allow doctor to disconnect other sessions.
+- SYS-06: mirror viewport-visible records (plus selected dialog record), active filters, expanded details and packing progress; a newly revised card briefly highlights and the global update notice remains.
+- SYS-05: fail closed on the small earlier remote POC schema, preserve existing records, document upgrade instructions.
+
+Local verification: eight Node test groups pass; all JavaScript and guest shell syntax checks pass. Browser test is expanded to cover setup and connected sessions. Local Chromium navigation remains blocked by environment policy; GitHub Actions is configured to run browser checks on its own runner. Windows script parse checks are also configured. Physical hardware, Windows installer execution, exact VM fullscreen/input isolation, certificate trust and clinical acceptance are not verified. Native pre-login Windows service, prebuilt VM provisioning, QR generation, press-to-identify input and fully automated installer are not implemented. A setup preference saved in the wizard does not mean those physical gates passed.
