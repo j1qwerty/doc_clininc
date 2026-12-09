@@ -1,0 +1,13 @@
+{
+  "PORT": "8080",
+  "HOST": "127.0.0.1",
+  "CLINIC_LAN_HOST": "",
+  "CLINIC_LAN_PORT": "8081",
+  "CLINIC_VM_HOST": "",
+  "CLINIC_VM_PORT": "8082",
+  "CLINIC_ALLOW_INSECURE_DEMO": "0",
+  "CLINIC_TLS_CERT": "",
+  "CLINIC_TLS_KEY": "",
+  "NODE_EXTRA_CA_CERTS": "",
+  "CLINIC_BACKUP_DIR": ""
+}
