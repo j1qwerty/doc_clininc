@@ -43,3 +43,20 @@ Source: `Clinic_Management_System_Requirements.md` v0.2. This checklist supersed
 ## Known limitations
 
 The app is a development baseline, not ready for actual patient records. It uses an in-memory draft and sessions, compact vanilla-JS UI, manually configured TLS, no device enrollment, no password reset, no scheduled backup or native service. Some preview state is summarized rather than exactly mirrored. On restart clients must sign in again. Clinical fields, cancellation/reconciliation processes, privacy and retention require clinic approval. No clinical decision support is included. Keep the host and database protected. Do not expose the service publicly.
+
+## Stage 2 development update (v0.2.0)
+
+The earlier Stage 1 table is preserved as historical baseline; the following records the new changes. Source requirements remain v0.2. The Stage 0 hardware gate remains open.
+
+| Requirement | Implementation | Verification / outstanding |
+|---|---|---|
+| DEP-02, NET-01, NET-02 | Separate loopback, private LAN and optional host-only listeners; persisted LAN toggle, address diagnostics | API tested with loopback simulation. Real LAN/VM and IP changes unverified; manual bind config and firewall. |
+| NET-03–05 | Single-use PIN, approval, revocable credential, account binding, registered device list, rename, sign-out/revoke, session status | API tested; physical browser/device testing outstanding. QR image deferred; PIN meets alternative pairing entry. |
+| NET-06–08 | TLS configuration, private bind guard, re-fetch and reconnect, separate endpoints | API tested; trusted TLS and real network acceptance pending. |
+| WS-01–04 | Doctor workstation settings, interactive helper diagnostics, designated VM commands, monitor label/placement, strict serial-based USB filters | API and parser tests passed; Windows native operations untested. First-run guided wizard, press-to-identify USB, prebuilt VM, exact fullscreen lock and VM resource UI not complete. |
+| WS-05–07 | Login scheduled tasks, tray, guest kiosk launcher, bounded VM restart and physical validation gate | Scripts present; Windows/guest tests blocked. True pre-login service, reliable hardware isolation, dedicated guest heartbeat, automatic repair and full tray controls outstanding. |
+| SYS-01–03, SYS-05 | Consistent backup, daily schedule, configurable backup folder, PowerShell installation, protected folder ACL script, manual upgrade/rollback instructions | Backup API and SQLite tests passed. Timer duration, ACLs, Windows install, upgrade and restore drill not physically verified. |
+
+All six Node test subtests passed. JavaScript syntax and guest shell script syntax passed. Playwright was retried and blocked by localhost navigation policy (`ERR_BLOCKED_BY_ADMINISTRATOR`), not a passed test. No Windows/VirtualBox execution or physical device validation has been performed.
+
+See `DEPLOYMENT_GUIDE.md` for exact local steps and limitations. Stage 2 is a development baseline; do not mark it fully accepted or use actual patient records.

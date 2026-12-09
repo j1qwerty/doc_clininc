@@ -11,3 +11,7 @@ The core application is running on Node.js with SQLite and SSE. Server-side auth
 5. Verify reconnect and pending revisions after disconnect. If isolation is unreliable, reject VM deployment and use a phone/tablet or separate PC on the clinic LAN.
 
 No physical test results or startup benchmarks have been fabricated. VirtualBox and service automation remain Stage 2 deliverables. Full browser acceptance is also outstanding because the development environment blocks Chromium localhost access.
+
+## Stage 2 follow-up
+
+Added a Windows helper protocol and implementation, designated VM commands, monitor detection and placement scripts, PIN enrollment, separately managed LAN/VM endpoints, startup tasks, a tray and guest kiosk script. Automated tests verify API authorization, job delivery/result, pairing approval/role binding, revocation, LAN disable preserving internal access, USB parser and ambiguity checks, and the manual physical validation gate. The Windows native operations have not been executed. No measured VM startup time or proof of independent USB input is available. Keep LAN as fallback; do not enable automatic VM startup/recovery before physical testing.

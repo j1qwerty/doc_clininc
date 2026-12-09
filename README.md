@@ -2,7 +2,7 @@
 
 Local-first clinic management application for one doctor and one assistant.
 
-**Status:** Stage 1 development build for local evaluation, not approved for clinical use. Stage 0 physical workstation validation is outstanding. Use synthetic data until security, browser, hardware and clinical workflow acceptance are complete.
+**Status:** Stage 1 + Stage 2 development build for local evaluation, not approved for clinical use. Stage 0 physical workstation validation is outstanding. Use synthetic data until security, browser, hardware and clinical workflow acceptance are complete.
 
 ## Run on Windows
 
@@ -37,29 +37,11 @@ python tests/browser.py
 
 The automated backend tests use temporary databases with synthetic records. Browser navigation to localhost was blocked by the development environment policy, so browser test results must be collected on the target PC. Tests are not a clinical certification.
 
-## LAN / tablet testing
+## Stage 2 workstation and device management
 
-Default binding is loopback only. For a synthetic-data test on a trusted private network:
+Open **Workstations & Devices** as doctor. For local Windows helper testing, start `npm run workstation` in a second PowerShell window. It reports real hardware where supported; this is not required for normal local or phone use.
 
-```powershell
-$env:HOST='0.0.0.0'
-$env:CLINIC_ALLOW_INSECURE_DEMO='1'
-npm start
-```
-
-Find the PC's private IPv4 address using `ipconfig`. Open `http://<PC-IP>:8080` on the phone/tablet. Configure a Windows firewall rule restricted to the trusted local subnet if required. Never forward the port to the internet. Initialize the accounts from the host itself first. Do not enter real records using this HTTP mode.
-
-For trusted HTTPS, provide a certificate and key whose certificate identity matches the address/hostname and is trusted on every client:
-
-```powershell
-Remove-Item Env:CLINIC_ALLOW_INSECURE_DEMO -ErrorAction SilentlyContinue
-$env:HOST='0.0.0.0'
-$env:CLINIC_TLS_CERT='C:\path\clinic-cert.pem'
-$env:CLINIC_TLS_KEY='C:\path\clinic-key.pem'
-npm start
-```
-
-Use `https://<trusted-hostname>:8080`. Certificate provisioning, pairing, remote revocation, managed firewall setup, Windows service and VM controls are Stage 2 work. Do not ignore certificate warnings. No external services are contacted by the application itself.
+See [the Stage 2 deployment guide](docs/DEPLOYMENT_GUIDE.md) for managed LAN, PIN enrollment, host-only VM, Windows login tasks, kiosk setup, certificate trust and manual acceptance. Do not set `HOST=0.0.0.0`; LAN uses a separate listener on a private address (default port 8081). The app can enable/disable it after host configuration. Synthetic HTTP testing only; trusted HTTPS is required for real data.
 
 ## Database and backup
 
@@ -76,4 +58,4 @@ Records are in `data/clinic.sqlite` by default. Set `CLINIC_DATA` to a protected
 
 ## Roadmap
 
-See `docs/IMPLEMENTATION_CHECKLIST.md` for what is implemented, verified and blocked. No inventory deduction, patient profiles, billing or bookings have been implemented; those belong to later stages. Stage 0 VirtualBox hardware isolation and Stage 2 deployment automation are not included in this build.
+See `docs/IMPLEMENTATION_CHECKLIST.md` for what is implemented, verified and blocked. No inventory deduction, patient profiles, billing or bookings have been implemented; those belong to later stages. Stage 2 development tools are included; physical Windows/VirtualBox and browser testing, native pre-login Windows service, complete installer and production security acceptance remain outstanding.
