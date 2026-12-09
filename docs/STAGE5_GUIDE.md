@@ -35,3 +35,7 @@ All reports use clinic timezone, not browser timezone. Report data is operationa
 8. Follow DEPLOYMENT_GUIDE.md for local upgrade, protected backup, LAN fallback and physical Windows/VirtualBox acceptance.
 
 No physical printer, USB isolation, Windows installer execution, trusted certificate or clinic production acceptance is certified by CI. Use synthetic data.
+
+## Recorded verification
+
+Final runtime commit f6915f8 passed all three jobs in [run 48279325672](https://github.com/j1qwerty/doc_clininc/actions/runs/48279325672): Linux and Windows each 19/19 Node tests, Chromium Stage 1–5 browser workflow passed. The previous report-selector accessibility/test-locator failure was corrected and the full suite rerun. See TEST_SCENARIOS.md for coverage and open manual tests.

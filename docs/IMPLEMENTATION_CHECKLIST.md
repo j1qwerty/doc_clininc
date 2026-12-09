@@ -98,3 +98,16 @@ EXT-03–05: integrated synthetic handovers, pricing, bills, payments and unpaid
 - EXT-06: internal appointment hours, slots, blocks, holidays, booking, rescheduling, cancellation, arrival/completion and visit linkage; individual default-off assistant permissions. EXT-07: date-filtered prescription, packing, inventory, synthetic billing/payment and appointment reports with source authorization and CSV protection.
 - Stage 5 integration `29bcdf2`: 19 Node tests passed on Linux; Windows API and syntax checks passed. Browser job failed at Reports selector lookup after appointment booking/reschedule/cancellation. Corrected accessible label and test locator; full rerun required.
 - Final review: protect priced or handed-over medicine identity, count actual handover/return events separately, cache timezone formatter, include report filter in assistant view metadata. No physical or clinical acceptance claimed.
+
+## v0.5.0 development verification (current status)
+
+| Requirement | Status and evidence |
+|---|---|
+| EXT-03, PK-09 | Synthetic billing, immutable price snapshots, actual handovers and returns, duplicate prevention, payment history and audited unpaid void/correction tested. Production pricing/tax/rounding/numbering/refund approval outstanding. |
+| EXT-04, SYS-02–03 | Versioned protected SQLite BLOB files, per-document sharing and permission enforcement, signature/size validation, authorized retrieval and separate-directory attachment restore verified. No malware scanning; real retention and ACL acceptance outstanding. |
+| EXT-05 | Revision-aware prescription/bill preview, selected authorized document printing and print request history implemented. Images included, PDFs printed separately; actual A4/A5/thermal driver/paper acceptance outstanding. |
+| EXT-06 | Internal configurable appointment schedule, overlap rejection, delegation, blocked slots, rescheduling/cancellation, visit link and status workflow implemented and tested. No public booking. |
+| EXT-07 | Six operational reports with date filtering, source permission checks and authorized formula-safe CSV. Current snapshot semantics documented. |
+| A-01–10, UI-01–03, SYS-01–06, NET, DEP, WS | Regression run 48279325672 at f6915f8 passed 19/19 Node tests on Linux and Windows, syntax and Windows script parsing, and combined Stage 1–5 Chromium scenario. Physical hardware, actual installer execution, performance measurements on clinic PC, full clinical and production security acceptance remain open. |
+
+The final documentation and package version change to v0.5.0 does not modify tested runtime source. Prior entries are historical records of their respective stages, not the current status. See STAGE4_GUIDE.md, STAGE5_GUIDE.md and TEST_SCENARIOS.md. No release/production approval is implied by the version number.

@@ -19,3 +19,7 @@ Added a Windows helper protocol and implementation, designated VM commands, moni
 ## Consolidated setup evaluation
 
 Node 22.16 in the Linux development environment: all eight automated test groups passed, including guided setup, persistence, independent listeners and protection of the old prototype schema. Physical Windows/VirtualBox input testing still requires the clinic PC. Browser navigation in the local environment is blocked; a separate GitHub Actions browser job is configured. No startup time or memory benchmark is claimed for the clinic hardware.
+
+## Stage 4 and 5 automated regression update
+
+Runtime commit f6915f8 passed GitHub Actions run 48279325672: 19 Node tests on both Linux and Windows and the combined browser workflow. This proves synthetic application behavior in CI, including prior core/packing, deployment setup, inventory, billing, private documents, prescription preview, appointments and report scenarios. It does not prove actual monitor/USB isolation, Windows installation/startup tasks, physical LAN conditions, printer output, clinical safety or regulatory compliance. These require the target PC and clinic review. The direct local Git checkout remains unavailable in the development environment; integrated verification used GitHub runners.

@@ -2,7 +2,7 @@
 
 Local-first clinic management application for one doctor and one assistant.
 
-**Status:** v0.3.0, Stage 1–3 development build for local evaluation, not approved for clinical use. Stage 0 physical workstation validation is outstanding. Use synthetic data until security, browser, hardware and clinical workflow acceptance are complete.
+**Status:** v0.5.0, Stage 1–5 development build for local evaluation. Linux and Windows API regression and Chromium browser acceptance tests passed on the verified runtime commit `f6915f8`. Not approved for clinical use. Physical workstation, printer, security and clinic policy acceptance are outstanding. Use synthetic data only.
 
 ## Run on Windows
 
@@ -49,7 +49,7 @@ The small v0.1.0 remote POC used a different schema and temporary access codes. 
 
 ## Database and backup
 
-Records are in `data/clinic.sqlite` by default. Set `CLINIC_DATA` to a protected data directory before first run if desired. The backend owns the database. Do not open or modify the live SQLite file directly. Settings > Backup now creates a consistent SQLite backup under `data/backups/`. Copy it to protected separate storage. To test restoration, stop the app, preserve the original data directory, copy a backup into a **new** directory named `clinic.sqlite`, set `CLINIC_DATA` to that directory, restart, and verify records. Never overwrite the only copy. In-memory sessions expire on restart; records persist. No live patient files or databases are in Git.
+Records are in `data/clinic.sqlite` by default. Set `CLINIC_DATA` to a protected data directory before first run if desired. The backend owns the database. Do not open or modify the live SQLite file directly. Settings > Backup now creates a consistent SQLite backup under `data/backups/`. Copy it to protected separate storage. To test restoration, stop the app, preserve the original data directory, copy a backup into a **new** directory as a file named `clinic.sqlite`, set `CLINIC_DATA` to that directory, restart, and verify records. Never overwrite the only copy. In-memory sessions expire on restart; records persist. No live patient files or databases are in Git.
 
 ## Technology and project layout
 
@@ -62,10 +62,24 @@ Records are in `data/clinic.sqlite` by default. Set `CLINIC_DATA` to a protected
 
 ## Roadmap
 
-See `docs/IMPLEMENTATION_CHECKLIST.md` for what is implemented, verified and blocked. Inventory and patient/visit records are included. Billing, files/printing and bookings belong to Stages 4–5. Stage 2 development tools are included; physical Windows/VirtualBox and browser testing, native pre-login Windows service, complete installer and production security acceptance remain outstanding.
+See `docs/IMPLEMENTATION_CHECKLIST.md` for what is implemented, verified and blocked. Stages 1–5 include inventory, patients, synthetic billing, protected documents, revision-specific printing, internal appointments and operational reports. Physical Windows/VirtualBox/printer acceptance, native pre-login Windows service, production billing/refund policy and security approval remain outstanding.
 
 ## Stage 3: Inventory and patients
 
-Open **Inventory** to record batches, opening balances, receipts, issues, adjustments and verified returns. Tracking and packing deduction are opt-in per medicine and require doctor confirmation of physical stock and policy. For tracked medicines the assistant reviews actual suggested batches and confirms packing. Amendments debit only additional units; reducing/removing medicines or cancelling never creates a return. Open **Patients** to create/search profiles and visits; each prescription links to a visit. Quick and legacy free-text visits stay unlinked until the doctor verifies identity. Private notes are doctor-only. New assistant permissions default off. See [Stage 3 guide](docs/STAGE3_GUIDE.md). Back up the SQLite database before upgrade; Stage 1/2 schema changes are additive. See [handoff prompt](docs/NEXT_AGENT_PROMPT.md) for Stages 4 and 5.
+Open **Inventory** to record batches, opening balances, receipts, issues, adjustments and verified returns. Tracking and packing deduction are opt-in per medicine and require doctor confirmation of physical stock and policy. For tracked medicines the assistant reviews actual suggested batches and confirms packing. Amendments debit only additional units; reducing/removing medicines or cancelling never creates a return. Open **Patients** to create/search profiles and visits; each prescription links to a visit. Quick and legacy free-text visits stay unlinked until the doctor verifies identity. Private notes are doctor-only. New assistant permissions default off. See [Stage 3 guide](docs/STAGE3_GUIDE.md). Back up the SQLite database before upgrade; Stage 1/2 schema changes are additive. See [the implementation plan](docs/STAGE4_5_IMPLEMENTATION_PLAN.md) for the original Stage 4 and 5 milestones.
 
 CI tests run only for a push whose head commit message contains `[CI]` or via manual workflow dispatch. Ordinary pushes skip the test jobs.
+
+## Stage 4: Bills, patient files and printing
+
+Open **Bills** to configure medicine prices, confirm actual handovers, preview synthetic bills, record test payments and review history. Packing alone never constitutes a sale. Open **Patient files** to upload, view, replace and share approved document types. Use History > Print for revision-specific prescriptions and selected authorized documents. See [Stage 4 guide](docs/STAGE4_GUIDE.md). Real invoices, paid refunds, printer-specific formats and clinical document policies require approval.
+
+## Stage 5: Appointments and reports
+
+Open **Appointments**, configure working hours and enable internal slot booking. Use the daily schedule to book, reschedule, cancel, mark arrived and link a visit. **Reports** provides date-filtered operational summaries and authorized CSV exports. See [Stage 5 guide](docs/STAGE5_GUIDE.md).
+
+## Verification and upgrade to v0.5.0
+
+Back up the existing SQLite database and stop the server/helper before upgrading. Pull with `git pull --ff-only origin main`, then run `npm test` and `npm start`. Stage 4 and 5 migrations add tables and default-off assistant permissions; previous records are preserved by design. Test the upgrade on a separate copy first. Attachments and version bytes reside inside the database and are included in consistent backups. See [deployment guide](docs/DEPLOYMENT_GUIDE.md).
+
+Verified runtime commit [f6915f8](https://github.com/j1qwerty/doc_clininc/commit/f6915f8eb11ced0f80aabe99cd2d721f2c190c8d): [CI run 48279325672](https://github.com/j1qwerty/doc_clininc/actions/runs/48279325672), 19/19 Node tests on both Linux and Windows; Chromium browser scenario passed across Stages 1–5. The v0.5.0 metadata/documentation update does not alter the verified runtime. See [acceptance scenarios](docs/TEST_SCENARIOS.md). No physical workstation/actual printer testing was performed by CI.

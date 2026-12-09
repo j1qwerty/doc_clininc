@@ -40,3 +40,7 @@ Status: planning; no stage completion is claimed. Baseline workflow run 48271427
 Implement, test, update documentation and commit one verified logical task at a time. Reinspect the related code before each task. Retain the current CI job guard; only deliberate stage-end [CI] pushes or manual dispatch run the test jobs. Record exact results and SHAs. Do not claim hardware validation from CI. Keep stage completion and production approval separate.
 
 Current environment: GitHub connector read/write available. Direct Git clone from local execution environment fails DNS resolution; Node 22.16 is present. Full local checkout/regression is blocked until a source checkout is available. No unverified runtime integration should be pushed to main merely to demonstrate progress.
+
+## Development delivery outcome
+
+Stage 4 integrated and expanded acceptance checks passed at 88a4ff8 (run 48275818473). Stage 5 integrated at 29bcdf2; the browser report selector failure was corrected at f6915f8. Combined runtime regression passed all jobs in run 48279325672. The software is v0.5.0 for synthetic evaluation, not production. Paid refunds, real tax invoices, physical printer layouts, merged PDF print jobs, full hardware acceptance and local policy decisions remain excluded or open; report preview is metadata-only. The historical planning-only status above is superseded by this outcome.

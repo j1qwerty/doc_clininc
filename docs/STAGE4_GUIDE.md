@@ -17,4 +17,4 @@ Configure clinic/doctor details under Settings, then History > Print. Select rev
 - Create backup, restore into a separate directory and compare original attachment version bytes. Never overwrite the original database.
 - Verify physical printer, permissions, trusted HTTPS, workstation and recovery on actual clinic equipment before any real records.
 
-Current development baseline: Stage 4 integration commit 9bb09fe passed 17 Node tests on Linux and existing browser regression plus Windows API job (run 48275318858). Expanded Stage 4 browser/restore checks are included in the subsequent milestone; check CI results.
+Current development baseline: Stage 4 integration commit 9bb09fe passed 17 Node tests on Linux and existing browser regression plus Windows API job (run 48275318858). Expanded Stage 4 browser and attachment restore checks passed in run 48275818473. Combined Stage 1–5 regression passed at f6915f8 in run 48279325672.
