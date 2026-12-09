@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as data:
             login(doc,'doctor','doctor-demo-123','Doctor PC')
             expect(doc.get_by_role('heading',name='First-run setup')).to_be_visible()
             expect(doc.get_by_role('heading',name='Network access')).to_be_visible()
-            expect(doc.get_by_role('heading',name='Virtual workstation',exact=True)).to_be_visible()
+            expect(doc.get_by_role('heading',name='Virtual workstation',exact=True,level=2)).to_be_visible()
             doc.get_by_role('button',name='Finish setup').click()
             expect(doc.get_by_role('heading',name='Clinic deployment')).to_be_visible()
             assistant.goto(url);login(assistant,'assistant','assistant-demo-123','Packing monitor')
