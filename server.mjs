@@ -59,6 +59,7 @@ const server=http.createServer(async(req,res)=>{
  if(p==='/api/me'&&m==='GET')return send(res,200,{role:s.role,canCatalogue:doctor||allowed()});
  if(p==='/api/meds'&&m==='GET')return send(res,200,search(db.prepare('SELECT * FROM meds WHERE active=1 ORDER BY name').all(),u.searchParams.get('q')||''));
  if(p==='/api/meds'&&m==='POST'){if(!doctor&&!allowed())fail(403,'Permission required');const b=await body(req),name=String(b.name||'').trim(),strength=String(b.strength||'').trim();if(!name||!strength||name.length>100||strength.length>100)fail(400,'Name and strength required');try{db.prepare('INSERT INTO meds(name,strength) VALUES(?,?)').run(name,strength)}catch{fail(409,'Medicine already exists')}return send(res,201,{ok:true})}
+ if(p==='/api/permission'&&m==='GET'){if(!doctor)fail(403,'Doctor only');return send(res,200,{enabled:allowed()})}
  if(p==='/api/permission'&&m==='POST'){if(!doctor)fail(403,'Doctor only');const b=await body(req);db.prepare("INSERT INTO settings VALUES('cataloguePermission',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(b.enabled===true?'1':'0');return send(res,200,{ok:true})}
  if(p==='/api/rx'&&m==='GET')return send(res,200,db.prepare('SELECT * FROM rx ORDER BY updated DESC,id DESC').all().map(unpack));
  if(p==='/api/rx'&&m==='POST'){
