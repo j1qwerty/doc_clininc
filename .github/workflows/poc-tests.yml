@@ -22,7 +22,7 @@ jobs:
       - run: npm test
       - name: Check JavaScript syntax
         shell: bash
-        run: for f in server.mjs public/*.js deployment/*.mjs tests/*.mjs; do node --check "$f" || exit 1; done
+        run: for f in *.mjs public/*.js deployment/*.mjs tests/*.mjs; do node --check "$f" || exit 1; done
       - name: Parse Windows scripts (no installation or hardware changes)
         if: runner.os == 'Windows'
         shell: pwsh

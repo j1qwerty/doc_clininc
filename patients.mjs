@@ -27,5 +27,5 @@ export function registerPatients({db,route,doctor,requirePerm,assert,clean,id,no
  function issue(u,b,rid,patient){let v;if(b.visitId){v=getVisit(b.visitId);assert(v.patient_id,'Select a linked patient visit');const p=getPatient(v.patient_id);assert(p.active,'Patient profile is archived');assert(p.name===patient,'Selected patient and prescription name differ. Re-select the patient.',409)}else v=createVisit(null,patient,u.role);db.prepare('INSERT INTO prescription_visits VALUES(?,?)').run(rid,v.id)}
  function linked(rid){return db.prepare('SELECT v.id visitId,v.patient_id patientId FROM prescription_visits l JOIN visits v ON v.id=l.visit_id WHERE l.rx=?').get(rid)||{visitId:null,patientId:null}}
  function guardAmend(r,b,patient){const l=linked(r.id);assert(!b.visitId||b.visitId===l.visitId,'Cannot change prescription visit through amendment',409);if(l.patientId)assert(patient===r.patient,'Linked prescription patient name is a historical snapshot. Do not reassign it through an amendment.',409)}
- return {issue,linked,guardAmend};
+ return {issue,linked,guardAmend,preview:pid=>{const p=db.prepare('SELECT * FROM patients WHERE id=?').get(pid);return p?view({role:'assistant'},p):null}};
 }
