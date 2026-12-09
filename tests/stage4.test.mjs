@@ -8,6 +8,7 @@ test('Stage 4: actual handovers, amendments, price snapshots, duplicate preventi
  assert.equal((await req('billing/bills','GET',null,a)).status,403);
  const p=await call('patients','POST',{name:'Synthetic billing patient'}),v=await call('visits','POST',{patientId:p.id}),m=await call('medicines','POST',{brand:'Synthetic',strength:'10 mg',form:'Tablet',unit:'tablet'});
  await call('billing/prices','POST',{medicine:m.id,price:'1.25'});
+ assert.equal((await req('medicines','PUT',{id:m.id,unit:'box'},d)).status,409);
  let r=await call('prescriptions','POST',{key:'stage4-rx',patient:p.name,visitId:v.id,items:[item(m.id,10)]});
  const pack=async()=>{for(const i of r.current.items)await call('check','POST',{id:r.id,version:r.version,line:i.line,checked:true},a);r=await call('pack','POST',{id:r.id,version:r.version},a)};
  const handover=(q,key)=>({rx:r.id,version:r.version,medicine:m.id,quantity:q,key,reason:'Verified test handover',confirmed:true});

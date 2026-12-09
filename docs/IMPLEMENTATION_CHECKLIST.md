@@ -91,3 +91,10 @@ See `STAGE4_5_IMPLEMENTATION_PLAN.md` for milestone IDs and acceptance gates. EX
 ## Stage 4 integration candidate
 
 EXT-03–05: integrated synthetic handovers, pricing, bills, payments and unpaid void/corrections; protected PDF/PNG/JPEG versioned SQLite BLOB attachments; prescription/bill preview, print requests and delegated modules. Attachment BLOBs participate in the existing SQLite backup. Real billing and paid refunds remain deliberately disabled. Tests added; full integrated CI verification pending. No hardware or production approval claimed.
+
+## Stage 4 and 5 integration verification
+
+- Stage 4 extended browser and attachment restore checks passed on Linux, Windows and Chromium in run [48275818473](https://github.com/j1qwerty/doc_clininc/actions/runs/48275818473), commit `88a4ff8`.
+- EXT-06: internal appointment hours, slots, blocks, holidays, booking, rescheduling, cancellation, arrival/completion and visit linkage; individual default-off assistant permissions. EXT-07: date-filtered prescription, packing, inventory, synthetic billing/payment and appointment reports with source authorization and CSV protection.
+- Stage 5 integration `29bcdf2`: 19 Node tests passed on Linux; Windows API and syntax checks passed. Browser job failed at Reports selector lookup after appointment booking/reschedule/cancellation. Corrected accessible label and test locator; full rerun required.
+- Final review: protect priced or handed-over medicine identity, count actual handover/return events separately, cache timezone formatter, include report filter in assistant view metadata. No physical or clinical acceptance claimed.

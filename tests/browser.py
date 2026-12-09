@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory() as data:
             doc.get_by_role('button',name='Reports',exact=True).click()
             expect(doc.get_by_role('heading',name='Daily prescriptions')).to_be_visible()
             expect(doc.get_by_text('Unique prescriptions',exact=True)).to_be_visible()
-            doc.get_by_label('Report',exact=True).select_option('billing')
+            doc.locator('#stage5-kind').select_option('billing')
             doc.get_by_role('button',name='Apply date filters').click()
             expect(doc.get_by_role('heading',name='Synthetic billing and payments')).to_be_visible()
             expect(doc.get_by_text('Active bills issued',exact=True)).to_be_visible()
