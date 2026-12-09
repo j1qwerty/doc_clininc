@@ -1,0 +1,45 @@
+# Implementation checklist — Stage 1 development build
+
+Source: `Clinic_Management_System_Requirements.md` v0.2. This checklist supersedes the proposed technology choices, not the functional requirements. Stage 0 physical VM tests are still blocked. Stage 1 is implemented to a runnable evaluation baseline, not fully accepted. All data used during testing is synthetic.
+
+| Requirement | Implementation | Verification / outstanding |
+|---|---|---|
+| S-01–04, PER-01–03 | Two accounts, salted scrypt passwords, cookie sessions, server permission checks, live permission refresh, doctor-only clinical actions | API tested; browser acceptance pending. No account recovery UI yet. |
+| MED-01–03 | Catalogue, brand/generic/aliases, distinct strength/form/unit, availability, deactivation and audit snapshots | API tests passed. No stock ledger. |
+| RX-01–06 | Patient/visit input, in-memory draft, explicit issue, typo search and explicit keyboard selection, clinical fields, duplicate warning and submission key | Search and API tested; keyboard/visual flow pending local browser. Structured preset options and server-saved drafts not implemented. |
+| RX-07–10 | Amend issued or packed record, reason, revisions, active reopening, cancel with reason | API tests passed including repeat amendments and stale confirmation. Cancelled reissue deferred; packed is the completed state. |
+| PK-01–06 | Responsive queue, item checklist, packing status, discrepancy report and doctor resolution, transaction and version checks, packing history | API verified; responsive browser test pending. No automatic stock deduction. |
+| PK-07–10 | Persistent update status, alert banner, comparison, explicit acknowledgement and reconciliation note, version-aware repacking | API and offline scenarios passed; highlight/alert UI not browser-verified. No structured return/delta ledger until inventory stage. |
+| RX-11–13, SYS-06 | Read-only assistant app view, session selection, actual page/record order/filter/expanded IDs, dialog metadata, checked state, heartbeat and stale indicator | Workspace API verified; browser synchronization not verified. Preview approximates visible content, not exact viewport/scroll/dialog field values; designated-device setting and registration/revocation pending Stage 2. |
+| RX-08, UI-01–03 | Task-first screens, responsive CSS, compact medicine quantities, no external fonts, preserved in-memory draft during ordinary navigation and preview | Static syntax checks passed; full usability, accessibility and mobile layout acceptance pending. |
+| NET-01, NET-06–08 | Local HTTP by default, optional HTTPS with trusted cert, explicit synthetic-only insecure LAN opt-in, SSE reconnect and authoritative refetch | Loopback API and SSE tested; physical LAN, trusted certificate setup and VM networking not tested. No pairing, managed endpoint toggle or device registration yet. |
+| SYS-01–03 | Audit records, SQLite WAL, password hashing, backup API and doctor UI | API tested; backup integrity and restart persistence verified. Scheduled backups, file system ACLs, retention, protected separate storage and restoration drill pending. |
+| SYS-04 | Client-side fuzzy search, SSE events | Functional tests passed; real PC and catalogue size performance targets not measured. |
+| DEP-01 | No external runtime dependencies beyond Node | Development environment tested; target Windows runtime not yet tested. |
+| DEP/WS, NET-02–05, SYS-05 | Native deployment wizard, VirtualBox controls, QR pairing, Windows service, monitoring, installer | Deferred to Stage 2 after hardware POC. |
+| EXT-01–07 | Full stock management, patient records, billing, files/printing, appointments and reports | Later stages; not implemented. |
+
+## Stage 1 commits
+
+- `bf89cca` bootstrap local server, SQLite accounts and delegated permissions
+- `40e9e9a` medicine catalogue, audit and fuzzy search
+- `8946a9e` prescription lifecycle, amendments and atomic packing
+- `cb2a25a` assistant workspace synchronization and database backup
+- `481f349` responsive doctor and assistant UI
+- `26670af` persistent update notices, permissions and LAN transport guards
+- Final tests and documentation commit: see Git log.
+
+## Verification performed
+
+`npm test`: 3 passing Node test suites/subtests, covering authentication, direct API permissions, catalogue duplicates/deactivation/history, fuzzy matching, idempotent issue, item checklist, packing, reopening packed prescriptions, stale version rejection, reconciliation, live events, offline repeated amendments, flag resolution, preview authorization, backup and server restart. `node --check` on backend and frontend succeeds. `python tests/browser.py` was attempted; the environment returned `ERR_BLOCKED_BY_ADMINISTRATOR` on localhost, so this is **blocked**, not passed. The full browser test is supplied for running on Windows. No physical Windows/USB/VM test was performed.
+
+## Next steps before production
+
+1. Run browser test and manually validate actual doctor/assistant workflow on Windows with synthetic data. Resolve UI bugs and measure responsiveness.
+2. Run Stage 0 VirtualBox and USB isolation tests; fall back to separate LAN devices if unsafe. Review Windows and VirtualBox licences.
+3. Complete Stage 1 remaining safeguards and usability acceptance, including secure LAN, backup/restore drill and clinical field review.
+4. Implement Stage 2 automation and pairing. Stage 3 inventory reconciliation must account for revisions and prior packing without duplicate deductions.
+
+## Known limitations
+
+The app is a development baseline, not ready for actual patient records. It uses an in-memory draft and sessions, compact vanilla-JS UI, manually configured TLS, no device enrollment, no password reset, no scheduled backup or native service. Some preview state is summarized rather than exactly mirrored. On restart clients must sign in again. Clinical fields, cancellation/reconciliation processes, privacy and retention require clinic approval. No clinical decision support is included. Keep the host and database protected. Do not expose the service publicly.
