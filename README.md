@@ -4,6 +4,10 @@ Local-first clinic management application for one doctor and one assistant.
 
 **Status:** v0.5.0, Stage 1–5 development build for local evaluation. Linux and Windows API regression and Chromium browser acceptance tests passed on the verified runtime commit `f6915f8`. Not approved for clinical use. Physical workstation, printer, security and clinic policy acceptance are outstanding. Use synthetic data only.
 
+## Windows desktop direction
+
+The [`exe` branch](https://github.com/j1qwerty/doc_clininc/tree/exe) develops a separate Windows-only desktop approach while carrying forward the useful clinic workflows from this app. Its target is a .NET 10 WinForms and ASP.NET Core host with embedded WebView2 doctor and assistant seats, local configuration, monitor management and a loopback-only settings API. The branch removes Wi-Fi/LAN, remote browser, phone/tablet, VM and network workstation features. Input interception is an optional, gated capability. The branch currently contains the architecture plan and documentation; it does not yet claim a completed desktop implementation. See `docs/EXE_WINDOWS_DESKTOP_PLAN.md` on that branch.
+
 ## Run on Windows
 
 Install Node.js 22.16 or later (prefer a supported LTS release with `node:sqlite`). No npm packages, .NET runtime, database server, Docker or internet connection are required to run the app once Node is installed.
