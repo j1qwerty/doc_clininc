@@ -1,20 +1,19 @@
-# Stage 4 development guide (synthetic evaluation only)
+# Stage 4 feature migration: handover, files and printing
 
-## Billing
-Create a verified patient and visit, issue and pack a prescription, then open Bills. Doctor sets medicine prices per catalogue unit. Record only actual quantities handed to the patient, with reconciliation note. Packing does not create a sale. Each handover references a packing revision; amendments do not reset prior handovers. Preview a bill using unallocated handovers, review quantity, discount and price, and confirm. Test bills have TEST numbers, integer minor-unit arithmetic and half-up line rounding, not approved tax invoices. Record synthetic payments, view and reprint bills. Doctor may void unpaid bills with a reason and issue linked corrections. Paid voids/refunds are blocked until the clinic approves refund policy. A verified handover return cannot consume actively billed quantity; stock returns are separate and require verification. No actual payments are processed.
+This is a migration reference for the Windows desktop branch, not a claim that these workflows are already hosted in WebView2.
+
+## Handover and billing
+
+Preserve the distinction between packing and actual handover. Use confirmed quantities, revision references, immutable price snapshots, transaction/idempotency protections and an audit history. Paid voids, refunds, tax treatment, numbering and real invoice behavior require explicit clinic policy before activation. Development uses synthetic bills and payments only.
 
 ## Patient files
-Upload PDF, PNG or JPEG up to 5 MiB per version, with patient, optional matching visit and category. Doctor controls per-document sharing independently from delegated assistant file permissions. New uploads default private. Replacement preserves earlier content and metadata. Archive instead of delete. File bytes and SHA-256 are stored as SQLite BLOBs, outside the public directory, so the existing SQLite backup is atomic with metadata and all versions. This decision avoids filesystem/database snapshot races. File signature validation is basic, not malware scanning or full document validation; use trusted synthetic files only. Protect the database and backups with OS access controls. PDFs may open in the browser or download according to browser support.
+
+Keep files private by default, scoped to patient and optional visit, versioned on replacement and protected by server-side authorization. Validate type, size and content; prevent path traversal and public static serving. Include file bytes and metadata in a consistent tested backup/restore plan.
 
 ## Printing
-Configure clinic/doctor details under Settings, then History > Print. Select revision, review and explicitly select allowed attachments. Images print with the prescription; selected PDFs are links for separate browser printing, not automatically merged. Print events record a request, not physical printer success. A4/A5 prescription preview styles are available; actual paper size, thermal bill format, printer drivers and layout acceptance remain manual.
 
-## Test scenarios
-- Confirm packing alone creates no handover; confirm a partial handover, amend and repack, reject over-delivery and duplicate allocation.
-- Change price after a bill; original price stays fixed. Void unpaid bill, return actual medicine, link correction. Reject paid void and excess payments.
-- Upload a private file; delegate file view but confirm it remains invisible until shared. Replace with a new version; reject stale replace, invalid signature, cross-patient visit and path traversal. Revoke permission and reject direct access.
-- Print a selected revision; reject unrelated files. Check explicit print history.
-- Create backup, restore into a separate directory and compare original attachment version bytes. Never overwrite the original database.
-- Verify physical printer, permissions, trusted HTTPS, workstation and recovery on actual clinic equipment before any real records.
+Allow an authorized user to select a specific prescription revision and permitted attachments. A print request is not proof that paper was produced. Verify Windows/WebView2 print behavior against target printers, paper sizes and clinic templates before making production claims.
 
-Current development baseline: Stage 4 integration commit 9bb09fe passed 17 Node tests on Linux and existing browser regression plus Windows API job (run 48275318858). Expanded Stage 4 browser and attachment restore checks passed in run 48275818473. Combined Stage 1–5 regression passed at f6915f8 in run 48279325672.
+## Desktop boundary
+
+Use host-owned APIs and the selected local persistence strategy. Do not add remote access, LAN printing services or network clients as part of this migration. See [the implementation plan](STAGE4_5_IMPLEMENTATION_PLAN.md).

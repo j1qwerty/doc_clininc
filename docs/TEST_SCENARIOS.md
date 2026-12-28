@@ -1,32 +1,26 @@
-# Clinic application verification scenarios
+# Windows desktop acceptance scenarios
 
-Scope: synthetic development acceptance of Stages 1–5. Verified runtime commit f6915f8, CI run 48279325672. API suites passed 19/19 on each Linux and Windows runner; Chromium browser flow passed. These are scenario summaries, not a claim that every permutation or physical workflow was tested.
+**Status:** planned coverage. No desktop host or physical hardware results are claimed yet. Record evidence, build, Windows version, device configuration and limitations when each scenario is run.
 
-| ID | Role | Scenario / expected outcome | API or component | Evidence |
-|---|---|---|---|---|
-| A-01 | Doctor | Initialize, sign in, search typo, explicitly issue once | setup, login, medicines, prescriptions | Node/browser |
-| A-02–03 | Assistant / Doctor | Pack, amend, reopen, acknowledge, repack, reject stale revision and duplicate action | prescriptions, check, pack, ack | Node/browser |
-| A-04 | Doctor / Assistant | Grant/revoke action access, hide navigation and reject direct unauthorized call | permissions, me, protected routes | Node/browser |
-| A-05–06 | Doctor / device | Pair and revoke devices, toggle LAN without affecting local access | devices, workstation/network settings | Node; actual hardware manual |
-| A-07 | Doctor | Consistent backup, server restart and separate-directory restore including both attachment versions and integrity | backup, SQLite, files/download | Node |
-| A-08–10 | Both | Setup screen, responsive phone width, assistant preview, inventory and patient linking | workspace, workspaces, stock, visits | Node/browser |
-| 4.1 | Doctor / delegated assistant | Pack without creating a sale; confirm actual handover, amend, repack and reject over-handover | billing/handover, billing/handovers, packing | Node/browser |
-| 4.2 | Doctor | Set unit price, preview, create bill once, change price without altering original, record payment, reject excess payment and paid void | billing/prices, preview, bills, payment, void, return | Node/browser for standard bill/payment |
-| 4.3 | Doctor / assistant | Upload private attachment; deny invalid signature, unauthorized access, cross-patient link and traversal; replace, share and revoke | files, files/history, files/access, files/download | Node/browser for private upload/visibility |
-| 4.4 | Doctor | Backup, restore both attachment versions, compare bytes and integrity | backup, files/download, PRAGMA integrity_check | Node |
-| 4.5 | Doctor / delegated assistant | Preview historical revision, select authorized documents, reject unrelated file, record print request | printing/prescription, printing/record, printing/history | Node/browser preview; physical print manual |
-| 5.1–2 | Doctor / assistant | Disabled booking, configure hours, race two bookings, prevent overlap, reschedule, cancel, block and reopen | appointments/config, appointments, reschedule, cancel, blocks | Node/browser |
-| 5.2 | Doctor | Mark arrived, link same-patient visit, reject wrong patient, complete | appointments/status, appointments/link | Node conditional on same-day future slot |
-| 5.3 | Both | Daily schedule, mobile view and navigation revocation | appointments, workspace, permissions | Browser |
-| 5.4 | Doctor / authorized assistant | Filter reports by date, one prescription across revisions, reject unauthorized source and export, escape formula text | reports/options, reports, reports/export | Node/browser |
-| 5.5 | Both | Regress existing workflow through new modules, syntax and script checks | npm test, tests/browser.py, node --check | CI |
+| ID | Scenario | Expected result | Evidence type |
+| --- | --- | --- | --- |
+| DESK-01 | Launch app twice for the same user | One host instance, one tray context and no duplicate server/window set | Automated + manual |
+| DESK-02 | Start host and inspect sockets | API is reachable from loopback only; no LAN/Wi-Fi listener or firewall rule is created | Automated + OS inspection |
+| DESK-03 | Missing secondary monitor | Doctor seat opens; assistant is reported pending without a crash | Automated + manual |
+| DESK-04 | Connect, disconnect and reconnect display; change resolution/DPI | One assistant window re-snaps to the selected display and recovers safely | Physical hardware |
+| DESK-05 | Open both seats | Doctor and assistant WebViews have separate cookie, cache and local storage profiles | Automated |
+| DESK-06 | Corrupt or interrupt config save | Prior valid config remains recoverable and safe defaults are reported | Automated |
+| DESK-07 | Enable/disable auto-start | Only this app's per-user registration changes; quoting and removal work | Automated + manual |
+| DATA-01 | Migrate existing data copy | Counts, IDs, revisions, permissions, attachments and audit links validate before cutover | Migration suite |
+| DATA-02 | Backup and restore | Restored synthetic records and attachments match; failed backup is not presented as complete | Automated + manual |
+| APP-01 | Exercise doctor and assistant clinic workflows | Role checks, revisions, packing, inventory, billing, files, appointments and reports retain expected rules | Regression suite |
+| INPUT-01 | Driver absent or unsupported | App remains usable; routing is unavailable and ordinary input is unaffected | Automated + manual |
+| INPUT-02 | Bind distinct assistant devices and use both seats | Only selected device events reach assistant; doctor input remains responsive | Physical hardware |
+| INPUT-03 | Routing error, queue overflow, assistant close or app shutdown | Routing disables, native context is released and normal input resumes safely | Fault injection + hardware |
+| INPUT-04 | Emergency kill switch | Routing disables promptly and remains disabled until deliberately re-enabled | Physical hardware |
+| INPUT-05 | Keyboard layouts, modifiers, dead keys and DPI scaling | Routed input matches the documented supported behavior and stays inside assistant viewport | Physical hardware |
+| SEC-01 | Attempt unauthorized API and cross-origin access | Host rejects request; hidden UI is not relied on as authorization | Automated |
 
-## Manual clinic acceptance still required
+## Evidence log template
 
-- Verify actual printer paper, physical output, signature layout, separate PDF printing and approved invoice format.
-- Approve real billing pricing, rounding, currency, tax, numbering, refunds and retention; real billing is not enabled in this build.
-- Verify Windows installation/startup, workstation helper, dual-monitor and USB isolation, VM crashes/recovery, phone/tablet LAN fallback and physical reconnection.
-- Verify trusted HTTPS, scoped firewall, filesystem ACLs, protected backup storage and separate restore drill on the clinic PC. Measure actual performance with representative synthetic volume.
-- Approve clinic hours, appointment statuses, patient identifiers, document categories/retention, clinical and stock handling policies.
-
-Do not enter actual patient information until these gates are accepted.
+For each run, record scenario ID, commit, build configuration, Windows edition/build, .NET and WebView2 versions, monitor/device details, steps, observed result, pass/fail, log location with sensitive data removed, and follow-up issue. Mark unrun scenarios as pending. Do not use real patient data.
