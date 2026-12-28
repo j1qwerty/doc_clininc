@@ -32,17 +32,33 @@ Obtain or create a trusted local certificate with subject alternative names matc
 
 **Do not assume this mode is safe until tested on the actual PC.** A VM shutdown or crash may return passed-through USB devices to Windows. Do not work with real records until independent input and failure tests are complete. Prefer the tablet fallback if isolation cannot be made reliable.
 
-1. Install VirtualBox base package and Lubuntu/Chromium yourself, under their applicable licences. Create a dedicated VM named exactly `Clinic-Assistant`; no other VM is managed. Allocate memory and CPU manually (suggested starting point: 2 vCPU and 2–3 GB RAM on a PC with 8+ GB RAM). Enable compatible USB support in VM settings; verify licensing for optional extensions. No OVA or OS installer is bundled.
+### What VirtualBox USB support does
+
+The VirtualBox Windows host package includes a USB proxy driver. It lets a VM take ownership of a selected physical USB device while the VM is running. Installing this driver does not assign a keyboard or mouse by itself. The host can no longer use a device while it is attached to the guest; it should return to Windows when the VM releases it. A crash or unplug must be tested because input may be interrupted or returned to the host unexpectedly.
+
+The USB devices are assigned to the VM, not directly to a monitor. Connect the second monitor to the PC, then place the `Clinic-Assistant` VM window on that display with the workstation helper. The keyboard and mouse selected for USB passthrough are then available inside that guest. Keep the doctor's keyboard and mouse on Windows.
+
+For VirtualBox 7.2, local USB 2.0/3.0 controller support is in the base package; an Extension Pack is not needed for keyboard/mouse passthrough. Install the host package with its USB support and host-only networking components enabled. The default full Windows installation includes these components. See [Oracle's Windows installation guide](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/installation.html) and [USB device settings](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/working-with-vms.html).
+
+1. On the clinic PC, confirm hardware virtualization is enabled in BIOS/UEFI before starting a 64-bit guest. Install VirtualBox on Windows with USB support and host-only networking enabled. Verify the installation and detected devices:
+
+   ```powershell
+   & 'C:\Program Files\Oracle\VirtualBox\VBoxManage.exe' --version
+   & 'C:\Program Files\Oracle\VirtualBox\VBoxManage.exe' list usbhost
+   & 'C:\Program Files\Oracle\VirtualBox\VBoxManage.exe' list hostonlyifs
+   ```
+
+   Connect the assistant keyboard and mouse before checking `list usbhost`. The current helper requires two distinct USB devices with nonempty, stable serial numbers and rejects ambiguous identities. A keyboard/mouse combo receiver can appear as one USB device. Devices without stable serials cannot be used with the current helper; select compatible devices or update and physically revalidate the helper before relying on them. No OVA or OS installer is bundled. Create a dedicated VM named exactly `Clinic-Assistant`; no other VM is managed. Allocate memory and CPU manually (suggested starting point: 2 vCPU and 2–3 GB RAM on a PC with 8+ GB RAM).
 2. Configure VirtualBox host-only networking with a private host IPv4 address. For example, set `CLINIC_VM_HOST=192.168.56.1` on the Windows server if that is its actual host-only adapter address. Or choose the detected VirtualBox host-only adapter from Workstations & Devices, save configuration and enable Virtual workstation access. The separate VM endpoint defaults to 8082. For a synthetic test set `CLINIC_ALLOW_INSECURE_DEMO=1`; use trusted HTTPS for real data. Restrict the firewall to the VM subnet and host-only adapter. The VM endpoint starts separately from LAN and is not affected by the LAN toggle. Verify the host-only IP and connectivity before using the guest.
 3. Run the interactive helper (`npm run workstation`). In Workstations & Devices, identify displays, choose the secondary monitor, the designated VM and two distinguishable USB devices. Do not select the doctor's devices. The helper's automatic USB-filter creation requires nonempty stable serial numbers and rejects ambiguous identities. Many inexpensive input devices lack serials; automatic filtering may be unavailable for those devices. This build does not identify input by asking the user to move/press it. Check assignments manually. Save configuration with automatic startup/recovery off.
 4. With VM stopped, click Apply USB bindings; inspect the job result and verify filters in VirtualBox. Existing VM filters are not modified automatically. Manual repair and removal of old filters may be required. If the helper cannot verify the exact filter, it refuses to start. Start VM from the UI; the helper attempts to locate the designated GUI process and position/maximize its window on the selected monitor. Fullscreen/host-key escape and window behavior must be configured and verified manually. Fullscreen is not a security boundary. No guest folder sharing should be enabled.
 5. Inside Lubuntu, create a restricted non-admin kiosk account, configure its autologin, install Chromium, copy `deployment/setup-lubuntu-kiosk.sh` into the guest, and run it as the kiosk user with the actual host-only address:
 
-```bash
-bash setup-lubuntu-kiosk.sh http://192.168.56.1:8082
-```
+   ```bash
+   bash setup-lubuntu-kiosk.sh http://192.168.56.1:8082
+   ```
 
-Use HTTPS with a trusted certificate for production. The script installs a Chromium kiosk autostart with a restart loop. Guest OS account restrictions, browser policy/URL allowlisting and certificate trust require manual configuration. On first launch pair the VM with the doctor and sign in as assistant. The guest is only a client; it stores no clinic database. Test browser close/restart and guest shutdown. Do not use kiosk mode as the sole access control.
+   Use HTTPS with a trusted certificate for production. The script installs a Chromium kiosk autostart with a restart loop. Guest OS account restrictions, browser policy/URL allowlisting and certificate trust require manual configuration. On first launch pair the VM with the doctor and sign in as assistant. The guest is only a client; it stores no clinic database. Test browser close/restart and guest shutdown. Do not use kiosk mode as the sole access control.
 6. Test both mouse/keyboard pairs simultaneously, both display outputs, disconnection/reconnection, VM crashes, Windows restart and loss of USB isolation. Only then re-open the configuration, check the physical-test confirmation, and enable startup/recovery. The helper bounds automatic VM restart attempts to three per configuration/helper run, waits when required devices are unavailable and allows manual stop. It checks VM running state, not a dedicated guest heartbeat or hardware-level isolation. Guest browser recovery is separate. The helper and Windows login tasks must themselves be tested.
 
 ## 4. Windows installation and auto-start
