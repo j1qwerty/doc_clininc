@@ -11,6 +11,7 @@
 | DESK-05 | Open both seats | Doctor and assistant WebViews have separate cookie, cache and local storage profiles | Automated |
 | DESK-06 | Corrupt or interrupt config save | Prior valid config remains recoverable and safe defaults are reported | Automated |
 | DESK-07 | Enable/disable auto-start | Only this app's per-user registration changes; quoting and removal work | Automated + manual |
+| DESK-08 | Complete first-launch setup with driver absent, declined, blocked and available | Wizard explains status, supports skip/resume, and never enables routing without explicit successful test | Automated + manual |
 | DATA-01 | Migrate existing data copy | Counts, IDs, revisions, permissions, attachments and audit links validate before cutover | Migration suite |
 | DATA-02 | Backup and restore | Restored synthetic records and attachments match; failed backup is not presented as complete | Automated + manual |
 | APP-01 | Exercise doctor and assistant clinic workflows | Role checks, revisions, packing, inventory, billing, files, appointments and reports retain expected rules | Regression suite |

@@ -23,7 +23,7 @@ MultiSeatHost/
 └── wwwroot/assistant/            # Reused/built assistant web UI
 ```
 
-Use `Microsoft.NET.Sdk.Web`, `net10.0-windows`, `OutputType=WinExe`, `UseWindowsForms=true`, x64 target and nullable/implicit usings. Add the current supported stable WebView2 SDK version and pin it; do not use a floating `1.0.*` package version. Include a manifest with Per-Monitor V2 DPI awareness. Native interception binaries, if approved, must be sourced, versioned, licensed and architecture-checked; never invent or silently substitute `interception.dll`.
+Use `Microsoft.NET.Sdk.Web`, `net10.0-windows`, `OutputType=WinExe`, `UseWindowsForms=true`, x64 target and nullable/implicit usings. Add the current supported stable WebView2 SDK version and pin it; do not use a floating `1.0.*` package version. Include a manifest with Per-Monitor V2 DPI awareness. Native interception binaries, if approved, must be sourced, versioned, licensed, signed, architecture-checked and integrity-verified; never invent or silently substitute `interception.dll`.
 
 The host runs Kestrel on an available loopback-only port and exposes only the local UI/settings API. Doctor and assistant WebViews use different user-data directories. The doctor WebView hosts the existing doctor application including settings. The assistant WebView hosts a restricted assistant application. The tray menu provides settings access, assistant restart, input-routing emergency disable and orderly exit.
 
@@ -49,7 +49,22 @@ Expose a small, loopback-only API for status, monitor listing/identification/sel
 
 Binding listens for a bounded period and returns the first matching mouse movement or keyboard press hardware identifier. Cancel, timeout and host shutdown must all complete the request and restore ordinary input. Device identifiers are sensitive local configuration and must not be rendered to unrelated browser origins.
 
-## 6. Input routing: gated critical path
+## 6. First-launch setup wizard
+
+First launch opens a guided setup flow with clear progress, Back/Next, skip/finish-later where safe, and a summary that can be reopened from Settings. It should detect and explain each prerequisite instead of requiring users to find command-line tools.
+
+1. Welcome, scope and local data location; explain this installs a Windows desktop app and has no network-seat mode.
+2. Check Windows version/architecture, WebView2 Runtime and required app files. Offer the approved runtime installer path when missing.
+3. Configure the doctor seat and enumerate/identify displays. Select the assistant monitor or continue in doctor-only mode.
+4. Detect the optional input-routing driver. Explain the capability, publisher, license and required administrator/restart steps before any install action. Do not install a kernel driver silently.
+5. If the driver is not installed, let the user continue without routing. If an approved installer exists and the user chooses Install, launch it through a signed elevated installer flow, report success/failure, and resume after any required reboot.
+6. Detect and bind assistant keyboard and mouse individually. Show the device identity in a privacy-conscious readable form and provide a cancel/unbind path.
+7. Run a pass-through and routed-input self-test with an always-visible stop control. Keep routing off until the user explicitly enables it and the test succeeds.
+8. Offer per-user auto-start as an explicit choice, show a final configuration summary, and allow each setting to be changed later.
+
+Never make the wizard disable Memory Integrity, Secure Boot or driver-signing enforcement. If Windows blocks the selected driver, report that routing is unavailable and finish setup in local desktop mode. Do not claim that a successful install proves the driver safe or compatible.
+
+## 7. Input routing: gated critical path
 
 Input routing is a later, optional milestone. Begin with an explicit capability probe and no interception unless the user has installed an approved compatible driver and deliberately enabled routing. The app must run normally without the driver. Never ask users to weaken Windows security protections as a routine installation step.
 
@@ -61,19 +76,31 @@ The dispatch worker translates mouse and keyboard events into WebView2 DevTools 
 
 Assistant WebView guardrails include disabled context menus and DevTools shortcuts, no native select popups where they break routed clicks, and an injected pointer indicator with pointer events disabled. These controls improve usability; they are not a security boundary. Keep authorization in the application/API.
 
-## 7. Auto-start and packaging
+### Driver and framework research
 
-Provide an explicit per-user auto-start toggle. Prefer a per-user Startup shortcut or documented `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value with correctly quoted executable path and `--autostart`. Remove only the value owned by this application. Do not install services or drivers silently. Driver setup, if retained after review, is a separate signed and documented prerequisite with a clear uninstall path.
+The proposed Interception driver is not a Microsoft inbox driver. Microsoft documents Virtual HID Framework (VHF) as a framework for a driver to create a virtual HID device; it is not a drop-in method to capture and suppress a selected physical keyboard/mouse while passing other devices through. A custom VHF/KMDF solution would mean owning, testing, signing and supporting a kernel driver, so it is not automatically simpler.
+
+Microsoft's [Raw Input API overview](https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input) does let an app distinguish among multiple physical input devices, which is useful for the setup wizard's detect/bind step. It is an observation/input API and does not by itself suppress one physical device's events from other Windows apps. Microsoft's [keyboard/mouse HID driver guidance](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) and [keyboard filter sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/keyboard-input-wdf-filter-driver-kbfiltr/) are references for driver authors, not an installable ready-made multi-seat driver; the sample is specifically a keyboard filter example. Microsoft requires appropriate signing for kernel-mode driver packages on supported x64 Windows versions; see [driver signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/driver-signing). There is no Microsoft-provided generic package identified in these sources that replaces Interception for this app's per-device capture-and-suppress requirement.
+
+The official [Interception repository](https://github.com/oblitum/Interception) currently lists release `v1.0.1` and says its code was tested from Windows XP to Windows 10. It requires an elevated installer. Its README describes a non-commercial LGPL option and separate commercial licensing; one commercial license includes an installer library for embedding installation. Get written license/distribution approval before bundling it. Do not assume the public binary can be redistributed with a commercial app just because a wrapper is MIT licensed.
+
+The [InputInterceptor wrapper](https://github.com/0x2E757/InputInterceptor) is MIT-licensed but was archived on 23 April 2026. It depends on the Interception driver, includes an installer call, and documents a risk of losing keyboard/mouse control if interception processing freezes. Treat it as a reference/prototype only; its license does not replace the driver's license or remove the native failure risks. The other suggested [Interceptor wrapper](https://github.com/jasonpang/Interceptor) also needs a current maintenance, API, license and dependency audit before adoption.
+
+For a simpler first release, use ordinary WebView input and ship monitor/seat management without device-level input routing. Windows raw-input APIs can identify input devices for observation, but they do not by themselves provide the required per-device suppression and forwarding semantics. Keep routing out of the release if legal distribution, current-Windows compatibility, or fail-open behavior is unresolved.
+
+## 8. Auto-start and packaging
+
+Provide an explicit per-user auto-start toggle. Prefer a per-user Startup shortcut or documented `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value with correctly quoted executable path and `--autostart`. Remove only the value owned by this application. Do not install services or drivers silently. Driver setup, if retained after review, is a separately signed and documented prerequisite with a clear uninstall path. A first-launch wizard can orchestrate detection and launch a reviewed elevated installer, but it cannot remove the need for administrator approval, driver signing or a reboot when Windows/driver setup requires one.
 
 Publish `win-x64` and define whether deployment is framework-dependent or self-contained. Include WebView2 runtime prerequisite handling, app assets, version metadata and upgrade/rollback guidance. Do not copy arbitrary native DLLs from a developer machine. Preserve user data during app upgrades and provide a tested export/backup/restore flow.
 
-## 8. Data and feature migration
+## 9. Data and feature migration
 
 Inventory the existing Node.js domain, schema, API contracts, UI assets and tests before moving responsibilities. Keep clinic workflows such as accounts/permissions, medicines, prescriptions/revisions, packing, inventory, patients/visits, bills, files, appointments, reports and backups where applicable. Decide whether the current SQLite file can be reused or needs a one-way migration; document schema mapping, validation, backup and rollback before writing migration code.
 
 Remove network-only modes and UI completely on this branch: LAN enrollment, device pairing for remote clients, remote workstation preview/agent, host-only VM, network TLS setup, phone/tablet instructions, and their scripts/configuration/tests. Retain local monitor enumeration and local device binding because they serve the desktop seats. Do not delete records or tables without a migration and backup policy.
 
-## 9. Delivery milestones and gates
+## 10. Delivery milestones and gates
 
 | Milestone | Deliverable | Gate |
 | --- | --- | --- |
@@ -87,7 +114,7 @@ Remove network-only modes and UI completely on this branch: LAN enrollment, devi
 
 Do not start E5 until E1–E4 are stable. If fail-open routing cannot be demonstrated on supported hardware/Windows versions, deliver the desktop app without routing and leave the assistant seat as a standard WebView.
 
-## 10. Verification strategy
+## 11. Verification strategy
 
 Automated coverage includes configuration validation/atomic writes, local API authorization and loopback binding, monitor selection logic, single-instance lifecycle, startup registration ownership, WebView profile isolation, data migration, backups, and clinic workflow regression. Static checks and unit/integration tests are required for implementation milestones. Hardware acceptance separately covers monitor hot-plug/resolution/DPI, driver-present and driver-absent behavior, distinct input devices, simultaneous seat use, kill switch, app crash, shutdown, sleep/wake and recovery. Record OS/build, device models and exact results; never label unrun hardware scenarios as passed.
 
@@ -95,6 +122,7 @@ Automated coverage includes configuration validation/atomic writes, local API au
 
 - Confirm .NET 10 is installed and supported on the target deployment machines.
 - Choose and verify an approved interception driver/binary, license and signing/distribution model, or remove routing from scope.
+- Decide whether the first release ships without per-device input routing; this is the recommended simpler fallback.
 - Choose the persistence migration strategy and the supported upgrade path from the current Node app.
 - Decide whether one monitor should show a usable assistant window when no secondary display exists.
 - Define supported Windows versions, display count, keyboard layouts, backup retention and clinic acceptance owner.

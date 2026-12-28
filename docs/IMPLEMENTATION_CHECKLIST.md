@@ -18,6 +18,8 @@ This checklist tracks work on `exe`. A checked item needs implementation evidenc
 - [ ] Add versioned config loading, validation, atomic save and recovery.
 - [ ] Serve doctor static assets and settings API with explicit SPA routing.
 - [ ] Keep the host usable when secondary monitor or routing capability is absent.
+- [ ] Add a first-launch wizard for runtime checks, monitor setup, optional driver flow, device binding, self-test and auto-start choice.
+- [ ] Ensure wizard supports skip/finish-later, cancel, recovery after reboot and reopening setup from Settings.
 
 ## E2 — seats and displays
 
@@ -39,6 +41,7 @@ This checklist tracks work on `exe`. A checked item needs implementation evidenc
 
 - [ ] Publish versioned `win-x64` artifacts with an explicit runtime strategy.
 - [ ] Add opt-in per-user auto-start and remove only this app's registration.
+- [ ] Integrate only a licensed, signed driver installer after explicit user/admin action; never disable Windows security settings.
 - [ ] Document prerequisites, upgrade, rollback and uninstall.
 - [ ] Verify clean install and upgrade using synthetic data.
 

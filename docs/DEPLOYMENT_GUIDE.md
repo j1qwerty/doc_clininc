@@ -16,6 +16,8 @@ The desktop host starts one WinForms tray context and an ASP.NET Core service bo
 
 There is no LAN listener or remote workstation setup. Do not open firewall ports. Confirm listening sockets during acceptance to ensure no wildcard or external interface is exposed.
 
+On first launch, a setup wizard should check prerequisites, help select displays, detect the optional input driver, bind devices, run a self-test and offer auto-start. Driver setup must be an explicit elevated action through an approved signed installer. The user can finish setup without routing if the driver is unavailable or declined.
+
 ## Planned publish and install
 
 The target is a versioned `win-x64` publish. Decide framework-dependent versus self-contained packaging before release. Package only reviewed application assets and approved native dependencies. A per-user install should be sufficient for normal use. Auto-start is opt-in and owned by the current user.
