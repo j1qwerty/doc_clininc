@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Version>0.6.0</Version>
     <Product>Doc Clinic</Product>
     <NodeExe Condition="'$(NodeExe)' == ''">$(NODE_HOME)\node.exe</NodeExe>
@@ -21,4 +22,9 @@
     <Content Include="$([System.IO.Path]::GetDirectoryName('$(NodeExe)'))\LICENSE" Link="clinic/NODE-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(InterceptionDllPath)" Condition="Exists('$(InterceptionDllPath)')" Link="interception.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="ExcludeUnusedWpfBinding" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 </Project>

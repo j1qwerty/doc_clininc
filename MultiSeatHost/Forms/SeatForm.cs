@@ -1,0 +1,120 @@
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using MultiSeatHost.Services;
+using System.Text.Json;
+
+namespace MultiSeatHost.Forms;
+
+public class SeatForm(string role, string key) : Form
+{
+    protected readonly WebView2 Browser = new() { Dock = DockStyle.Fill };
+    public bool Ready { get; private set; }
+    public event Action? Unavailable;
+    public event Action? Loaded;
+    public event Action? TrialClicked;
+
+    public async Task Open()
+    {
+        Text = $"Doc Clinic  ·  {role}";
+        StartPosition = FormStartPosition.Manual;
+        MinimumSize = new Size(380,360);
+        Controls.Add(Browser);
+        Show();
+        var env = await CoreWebView2Environment.CreateAsync(null,Path.Combine(ConfigService.Root,"WebView_" + role));
+        if (IsDisposed) return;
+        await Browser.EnsureCoreWebView2Async(env);
+        if (IsDisposed) return;
+        var core = Browser.CoreWebView2;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsPasswordAutosaveEnabled = false;
+        core.Settings.IsGeneralAutofillEnabled = false;
+        core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += (_,e) =>
+        {
+            if (Local(e.Request.Uri)) e.Request.Headers.SetHeader(LocalApi.Header,key);
+            else e.Response = env.CreateWebResourceResponse(null,403,"Blocked","");
+        };
+        core.NavigationStarting += (_,e) =>
+        {
+            if (!Local(e.Uri) || new Uri(e.Uri).AbsolutePath != "/" + role.ToLowerInvariant() + "/")
+            { e.Cancel = true; return; }
+            Ready = false;
+            Unavailable?.Invoke();
+        };
+        core.NewWindowRequested += (_,e) => e.Handled = true;
+        core.PermissionRequested += (_,e) => e.State = CoreWebView2PermissionState.Deny;
+        core.WebMessageReceived += (_,e) =>
+        {
+            if (Local(e.Source) && e.WebMessageAsJson == "\"trial-click\"") TrialClicked?.Invoke();
+        };
+        core.ProcessFailed += (_,_) =>
+        {
+            Ready = false;
+            Unavailable?.Invoke();
+            ConfigService.Log($"{role} WebView process failure.");
+        };
+        core.NavigationCompleted += (_,e) =>
+        {
+            Ready = e.IsSuccess;
+            if (Ready) Loaded?.Invoke();
+            else { Unavailable?.Invoke(); ConfigService.Log($"{role} navigation failed ({e.WebErrorStatus})."); }
+        };
+        core.Navigate(LocalApi.Origin + "/" + role.ToLowerInvariant() + "/");
+    }
+
+    private static bool Local(string uri) => Uri.TryCreate(uri, UriKind.Absolute, out var target)
+        && target.GetLeftPart(UriPartial.Authority) == LocalApi.Origin;
+
+    public void Notify(string value)
+    {
+        if (Ready && !IsDisposed) Browser.CoreWebView2.PostWebMessageAsString(value);
+    }
+}
+
+public sealed class DoctorForm(LocalApi api) : SeatForm("Doctor",api.Doctor);
+
+public sealed class AssistantForm(LocalApi api) : SeatForm("Assistant",api.Assistant)
+{
+    private sealed record Dimensions(int W, int H, double Scale);
+    private volatile Dimensions size = new(0,0,1);
+    public (int Width,int Height,double Scale) Viewport()
+    {
+        var d = size;
+        return (d.W,d.H,d.Scale);
+    }
+    public void Measure() => size = new(Browser.ClientSize.Width,Browser.ClientSize.Height,DeviceDpi / 96d);
+    public bool Locked { get; private set; }
+
+    public void Place(Rectangle bounds, bool locked)
+    {
+        Locked = locked;
+        WindowState = FormWindowState.Normal;
+        FormBorderStyle = locked ? FormBorderStyle.None : FormBorderStyle.Sizable;
+        TopMost = locked;
+        Bounds = bounds;
+        Measure();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (Browser != null) Measure();
+    }
+
+    public async Task Dispatch(string method, object payload)
+    {
+        var json = JsonSerializer.Serialize(payload);
+        Task? sent = null;
+        await InvokeAsync(() =>
+        {
+            if (!Ready || !Visible || WindowState == FormWindowState.Minimized)
+                throw new InvalidOperationException("Assistant window is unavailable.");
+            sent = Browser.CoreWebView2.CallDevToolsProtocolMethodAsync(method, json);
+        });
+        await sent!;
+    }
+}
