@@ -1,5 +1,17 @@
 export const seat = location.pathname.startsWith('/assistant/') ? 'assistant' : 'doctor';
 const bridge = window.chrome?.webview;
+bridge?.addEventListener('message',({data})=>{
+  if (typeof data !== 'string' || !data.startsWith('driver-error:')) return;
+  const notice = document.createElement('aside');
+  notice.className = 'flag';
+  notice.setAttribute('role','alert');
+  notice.textContent = data.slice(13) + ' Both windows are available with shared input. ';
+  const close = document.createElement('button');
+  close.textContent = 'Dismiss';
+  close.onclick = () => notice.remove();
+  notice.append(close);
+  document.body.prepend(notice);
+});
 
 export function ask(message) {
   return new Promise(resolve => {

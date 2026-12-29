@@ -31,6 +31,11 @@ public sealed class TrayManager : ApplicationContext
         this.driver = driver;
         ui.CreateControl();
         doctor = new DoctorForm(api);
+        doctor.Loaded += () =>
+        {
+            if (!driver.Ready)
+                doctor.Notify("driver-error:" + driver.Message + " Log: " + driver.LogPath);
+        };
         doctor.FormClosed += (_,_) => ExitThread();
         var menu = new ContextMenuStrip();
         menu.Items.Add("Doctor settings",null,(_,_) => ShowSettings());

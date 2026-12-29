@@ -15,9 +15,10 @@ public sealed class ConfigService
     public ConfigService()
     {
         Directory.CreateDirectory(Root);
-        current = Read(file) ?? new SeatConfig();
+        var loaded = Read(file);
+        current = loaded ?? new SeatConfig();
         if (!File.Exists(file) && !File.Exists(file + ".bak")) return;
-        if (Read(file) is null)
+        if (loaded is null)
         {
             current = (Read(file + ".bak") ?? new SeatConfig()) with { RoutingEnabled = false };
             Warning = "Seat settings were damaged. Check your devices before enabling routing again.";

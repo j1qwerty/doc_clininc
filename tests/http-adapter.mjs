@@ -3,9 +3,10 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {resolve} from 'node:path';
 
-const port=Number(process.env.PORT||19080),data=resolve(process.env.CLINIC_DATA||'data');
+if(!process.env.CLINIC_DATA)throw Error('Set an isolated test data directory.');
+const port=Number(process.env.PORT||19080),data=resolve(process.env.CLINIC_DATA);
 const worker=spawn(process.execPath,['server.mjs',data],{stdio:['pipe','pipe','inherit']});
-const pending=new Map(),seats=new Map(),clients=new Set();let nextId=0,buffer='';
+const pending=new Map(),seats=new Map(),clients=new Set();let nextId=0;
 createInterface({input:worker.stdout,crlfDelay:Infinity}).on('line',line=>{
  let message;try{message=JSON.parse(line)}catch{return}
  if(message.event){if(message.event==='change'||message.event==='view')for(const client of clients)client.write(`event: ${message.event}\ndata: {}\n\n`);return}
@@ -16,7 +17,7 @@ function call(message){return new Promise(resolveReply=>{const id=++nextId;pendi
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1');if(!url.pathname.startsWith('/api/')){res.writeHead(404).end();return}
-  let body={};if(!['GET','HEAD'].includes(req.method||'GET')){for await(const chunk of req)buffer+=chunk;try{body=JSON.parse(buffer||'{}')}finally{buffer=''}}
+  let body={};if(!['GET','HEAD'].includes(req.method||'GET')){let buffer='';req.setEncoding('utf8');for await(const chunk of req)buffer+=chunk;body=JSON.parse(buffer||'{}')}
   const token=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('clinic='))?.slice(7)||'';
   const seat=token?seats.get(token):(url.pathname==='/api/setup'&&req.method==='POST'?'doctor':body.role);
   if(url.pathname==='/api/events'&&req.method==='GET'){

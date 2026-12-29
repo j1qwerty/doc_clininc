@@ -9,7 +9,10 @@ import {registerInventory,stockPermissions} from './inventory.mjs';
 import {registerStage4,stage4Permissions} from './stage4.mjs';
 import {registerStage5,stage5Permissions} from './stage5.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
-const data=resolve(process.argv[2]||join(root,'data'));mkdirSync(data,{recursive:true});
+if(!process.argv[2])throw Error('Launch Doc Clinic from MultiSeatHost.');
+const data=resolve(process.argv[2]);
+if(data.toLowerCase()===join(root,'data').toLowerCase())throw Error('A separate desktop data directory is required.');
+mkdirSync(data,{recursive:true});
 const db=new DatabaseSync(join(data,'clinic.sqlite'));
 if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rx'").get()&&!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").get()){
  db.close();throw Error('Earlier POC database detected. Preserve the complete data folder and start with a fresh data directory. No records were deleted.');
