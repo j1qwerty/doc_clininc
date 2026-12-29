@@ -21,7 +21,7 @@ The `exe` branch starts from a checkpoint of the current app so clinic features 
 - .NET 10 Windows target, ASP.NET Core hosted in-process, WinForms tray/shell and WebView2 views that reuse the existing web UI where practical.
 - Loopback-only settings API and static assets. No Wi-Fi, LAN, remote clients, cloud services, VM, or network listener.
 - Monitor-aware launch, separate WebView2 profiles, local configuration, controlled auto-start, and optional per-device input routing with an explicit driver detection/install step.
-- Existing clinic workflows and data should be retained where technically sound. Data migration and compatibility must be designed before replacing the current runtime.
+- Existing clinic workflows should be retained where technically sound. The desktop app starts with a fresh data store and does not import the Node app database.
 
 Input interception is a privileged, failure-sensitive feature. It must be isolated behind a disabled-by-default capability until driver availability, device binding, fail-open behavior and recovery controls pass the plan's acceptance gates. The app must remain usable with ordinary doctor input when interception is absent or stopped.
 

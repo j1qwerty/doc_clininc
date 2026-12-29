@@ -6,14 +6,15 @@
 | --- | --- | --- | --- |
 | DESK-01 | Launch app twice for the same user | One host instance, one tray context and no duplicate server/window set | Automated + manual |
 | DESK-02 | Start host and inspect sockets | API is reachable from loopback only; no LAN/Wi-Fi listener or firewall rule is created | Automated + OS inspection |
-| DESK-03 | Missing secondary monitor | Doctor seat opens; assistant is reported pending without a crash | Automated + manual |
+| DESK-03 | Missing secondary monitor | Doctor and assistant open as separate visible windows on the primary display without a crash | Automated + manual |
+| DESK-03A | Second display disconnects while app is running | Assistant moves back to a visible window on the primary display | Automated + manual |
 | DESK-04 | Connect, disconnect and reconnect display; change resolution/DPI | One assistant window re-snaps to the selected display and recovers safely | Physical hardware |
 | DESK-05 | Open both seats | Doctor and assistant WebViews have separate cookie, cache and local storage profiles | Automated |
 | DESK-06 | Corrupt or interrupt config save | Prior valid config remains recoverable and safe defaults are reported | Automated |
 | DESK-07 | Enable/disable auto-start | Only this app's per-user registration changes; quoting and removal work | Automated + manual |
 | DESK-08 | Complete first-launch setup with driver absent, declined, blocked and available | Wizard explains status, supports skip/resume, and never enables routing without explicit successful test | Automated + manual |
-| DATA-01 | Migrate existing data copy | Counts, IDs, revisions, permissions, attachments and audit links validate before cutover | Migration suite |
-| DATA-02 | Backup and restore | Restored synthetic records and attachments match; failed backup is not presented as complete | Automated + manual |
+| DATA-01 | Start desktop app beside existing Node app | A fresh desktop database is created; the Node database and attachments remain untouched | Automated + file hash/check |
+| DATA-02 | Backup and restore fresh desktop data | Restored synthetic records and attachments match; failed backup is not presented as complete | Automated + manual |
 | APP-01 | Exercise doctor and assistant clinic workflows | Role checks, revisions, packing, inventory, billing, files, appointments and reports retain expected rules | Regression suite |
 | INPUT-01 | Driver absent or unsupported | App remains usable; routing is unavailable and ordinary input is unaffected | Automated + manual |
 | INPUT-02 | Bind distinct assistant devices and use both seats | Only selected device events reach assistant; doctor input remains responsive | Physical hardware |

@@ -5,9 +5,11 @@ This checklist tracks work on `exe`. A checked item needs implementation evidenc
 ## E0 — inventory and decisions
 
 - [ ] Map existing screens, APIs, data tables, permissions, tests and external network features.
-- [ ] Decide persistence reuse or migration, with backup, validation and rollback design.
-- [ ] Verify .NET 10 and WebView2 deployment support on target PCs.
+- [ ] Create a fresh desktop data store; verify the existing Node database is untouched.
+- [ ] Define backup, restore and upgrade behavior for the new desktop data store.
+- [ ] Verify .NET 10 and WebView2 deployment support on exact Windows 10/11 editions; resolve Windows 10 Home/Pro support status.
 - [ ] Resolve interception driver sourcing, license, signing and fail-open feasibility; remove routing if unresolved.
+- [ ] Run a small isolated pass-through/capture feasibility spike on the current Windows 11 25H2 PC before implementing host routing.
 - [ ] Define supported Windows versions, monitors and keyboard layouts.
 
 ## E1 — desktop host
@@ -17,7 +19,7 @@ This checklist tracks work on `exe`. A checked item needs implementation evidenc
 - [ ] Start Kestrel in-process with a verified loopback-only binding.
 - [ ] Add versioned config loading, validation, atomic save and recovery.
 - [ ] Serve doctor static assets and settings API with explicit SPA routing.
-- [ ] Keep the host usable when secondary monitor or routing capability is absent.
+- [ ] Keep both seats usable when a secondary monitor or routing capability is absent.
 - [ ] Add a first-launch wizard for runtime checks, monitor setup, optional driver flow, device binding, self-test and auto-start choice.
 - [ ] Ensure wizard supports skip/finish-later, cancel, recovery after reboot and reopening setup from Settings.
 
@@ -27,6 +29,8 @@ This checklist tracks work on `exe`. A checked item needs implementation evidenc
 - [ ] Implement identify overlays, selection and display-change re-snap.
 - [ ] Host doctor and assistant WebViews with separate user-data folders.
 - [ ] Add assistant restart and missing-monitor notification.
+- [ ] Keep assistant available in a normal window when only one display is connected.
+- [ ] Add fake-monitor tests, then validate physical display placement with a reviewed virtual display driver.
 - [ ] Test repeated hot-plug notifications and stale-window cleanup.
 
 ## E3 — clinic workflows and data
@@ -35,7 +39,7 @@ This checklist tracks work on `exe`. A checked item needs implementation evidenc
 - [ ] Preserve medicines, prescription revisions, packing, inventory, patients/visits, billing, files, appointments and reports as applicable.
 - [ ] Remove LAN, Wi-Fi, remote device, VM and network settings from UI, services, config, docs and scripts.
 - [ ] Preserve audit history and attachment access controls.
-- [ ] Implement migration validation, backup/restore and rollback.
+- [ ] Implement fresh-store backup/restore and upgrade validation without touching the old Node database.
 
 ## E4 — install and startup
 

@@ -4,7 +4,7 @@ Stages 4 and 5 describe existing clinic capabilities to carry into the `exe` bra
 
 | Feature area | Behavior to preserve | Desktop acceptance focus |
 | --- | --- | --- |
-| Handover and bills | Packing is separate from actual handover; retain revision references, price snapshots, explicit payments and audit trail. | Authorization, idempotency, amount arithmetic, correction/void policy and migration integrity. |
+| Handover and bills | Packing is separate from actual handover; retain revision references, price snapshots, explicit payments and audit trail. | Authorization, idempotency, amount arithmetic, correction/void policy and new-store persistence. |
 | Patient files | Private-by-default access, patient/visit association, version history and protected backup. | File validation, role access, no public asset exposure, checksum and restore. |
 | Printing | Select a prescription revision and permitted documents; record print request accurately. | WebView/Windows print flow and manual printer acceptance. |
 | Appointments | Internal scheduling, conflict checks, status changes, reasons and visit linkage. | Local persistence, permissions, timezone behavior and concurrent updates. |

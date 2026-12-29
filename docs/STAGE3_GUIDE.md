@@ -19,6 +19,6 @@ This guide maps existing Stage 3 clinic behavior into the `exe` desktop host. It
 
 ## Desktop integration
 
-Expose these operations through local host APIs backed by the chosen migration-compatible persistence layer. The doctor and assistant WebViews must use the same authoritative host data, with server-side authorization. Remove network enrollment and remote workstation coupling. Before migration, back up and verify the existing SQLite database and attachments.
+Expose these operations through local host APIs backed by the new desktop data store. The doctor and assistant WebViews must use the same authoritative host data, with server-side authorization. Remove network enrollment and remote workstation coupling. Do not import or modify the existing Node app's SQLite database.
 
 See [the plan](EXE_WINDOWS_DESKTOP_PLAN.md), [checklist](IMPLEMENTATION_CHECKLIST.md) and [test scenarios](TEST_SCENARIOS.md).

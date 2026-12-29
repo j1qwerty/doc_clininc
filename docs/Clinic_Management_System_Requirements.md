@@ -23,11 +23,11 @@ No Wi-Fi/LAN access, remote browsers, phone/tablet clients, VM or host-only work
 ## Quality and safety requirements
 
 1. A second launch must not create another host instance.
-2. A missing secondary monitor must not prevent the doctor seat from opening. Monitor changes must not create duplicate assistant windows.
+2. A missing secondary monitor must not prevent either seat from opening; both seats use separate visible windows on the primary display. Monitor changes must not create duplicate assistant windows.
 3. Doctor and assistant WebViews must use separate storage profiles.
 4. Invalid or interrupted config writes must leave a recoverable prior configuration.
 5. Clinic authorization is enforced by the host API, not only by hiding UI controls.
-6. Existing records must be backed up and validated before migration. No silent destructive schema conversion.
+6. Create a fresh desktop data store without importing or modifying the old Node app database. Provide tested backup and restore for the new store.
 7. Input routing is disabled by default. If it cannot restore normal input after failure, it is not releasable.
 8. Logs must not contain passwords, session tokens, patient details or unnecessary raw hardware identifiers.
 9. Published artifacts must identify prerequisites, version, upgrade and uninstall behavior.
@@ -35,4 +35,4 @@ No Wi-Fi/LAN access, remote browsers, phone/tablet clients, VM or host-only work
 
 ## Architecture requirement
 
-Use one .NET 10 Windows project combining ASP.NET Core and WinForms, with WebView2 for the existing web UI where practical. The authoritative design, milestones and implementation constraints are in [the Windows desktop plan](EXE_WINDOWS_DESKTOP_PLAN.md).
+Use one .NET 10 Windows project combining ASP.NET Core and WinForms, with WebView2 for the existing vanilla web UI. Windows 10 Home/Pro support must be verified against Microsoft's current .NET support matrix before promising it. The authoritative design, milestones and implementation constraints are in [the Windows desktop plan](EXE_WINDOWS_DESKTOP_PLAN.md).
