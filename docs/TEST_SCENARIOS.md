@@ -21,6 +21,7 @@
 | INPUT-03 | Routing error, queue overflow, assistant close or app shutdown | Routing disables, native context is released and normal input resumes safely | Fault injection + hardware |
 | INPUT-04 | Emergency kill switch | Routing disables promptly and remains disabled until deliberately re-enabled | Physical hardware |
 | INPUT-05 | Keyboard layouts, modifiers, dead keys and DPI scaling | Routed input matches the documented supported behavior and stays inside assistant viewport | Physical hardware |
+| INPUT-06 | Run the pass-through probe with the USB mouse and built-in touchpad | Probe reports distinct device slots/IDs and ordinary pointer input continues working | Physical hardware + probe |
 | SEC-01 | Attempt unauthorized API and cross-origin access | Host rejects request; hidden UI is not relied on as authorization | Automated |
 
 ## Evidence log template

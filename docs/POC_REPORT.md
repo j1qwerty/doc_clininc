@@ -2,6 +2,8 @@
 
 The `exe` branch currently contains the existing app checkpoint and a Windows desktop architecture plan. A .NET host, WebView2 seats, loopback API, monitor management and native input routing have not yet been implemented or verified. The development PC is Windows 11 Home Single Language, version 25H2, build 26200.10251 (x64). The Interception driver has not yet been installed or tested on this PC.
 
+An isolated x64 .NET 10 pass-through probe is now available at `tools/input-routing-probe/`. It builds successfully with zero warnings/errors. A safe no-driver run exits with “interception.dll is not beside the probe executable”; therefore this is only a built harness, not a driver or input test result. Windows currently enumerates two pointing devices (ELAN touchpad and a USB HID mouse); confirm their Interception hardware IDs after the driver is installed and tested.
+
 No Windows hardware acceptance or deployment result is claimed by this document. The earlier Node app's automated results do not establish desktop host behavior.
 
 ## Evidence required for a desktop proof of concept
