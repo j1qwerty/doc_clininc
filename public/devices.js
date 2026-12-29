@@ -1,76 +1,192 @@
-// Local deployment settings. The server owns every permission and operation.
-export function createDeviceUI({api,esc,toast}) {
-  let code=null,generation=0,mounted=null,timer,dirty=false,last='',pairRole='assistant',local=true;
-  const btn=(action,label,id='',disabled=false)=>`<button type="button" data-device-action="${action}" data-device-id="${esc(id)}" ${disabled?'disabled':''}>${label}</button>`;
-  const badge=(ok,yes,no)=>`<span class="badge ${ok?'':'warn'}">${ok?yes:no}</span>`;
-  const address=(network,endpoint)=>`${network.secure?'https':'http'}://${endpoint.host}:${endpoint.port}`;
-  const date=v=>v?new Date(v).toLocaleString():'Not yet';
-  function choices(rows,key,label,selected) {
-    return `<option value="">${esc(label)}</option>`+(selected&&!rows.some(x=>x[key]===selected)?`<option value="${esc(selected)}" selected>Unavailable: ${esc(selected)}</option>`:'')+rows.map(x=>`<option value="${esc(x[key])}" ${x[key]===selected?'selected':''}>${esc(x.name||x[key])}</option>`).join('');
-  }
-  function endpointCard(n,channel,title,desc) {
-    const e=n[channel];
-    return `<div class="card stack"><div class="row between"><h3>${title}</h3>${badge(e.enabled,'Listening','Off')}</div><p class="muted">${desc}</p>${e.host?`<p class="endpoint"><code>${esc(address(n,e))}</code></p>`:'<p class="muted">No interface assigned.</p>'}${e.error?`<p class="flag">${esc(e.error)}</p>`:''}<div class="row">${btn(`${channel}-${e.enabled?'off':'on'}`,e.enabled?'Disable access':'Enable access','',!local||(!e.enabled&&!e.configured))}${e.enabled?btn('copy','Copy address',address(n,e)):''}</div>${!e.configured?'<p class="muted">Save a valid interface and transport setting below first.</p>':''}</div>`;
-  }
-  function networkHTML(n){
-    const addresses=n.addresses.map(x=>({address:x.address,name:`${x.name} · ${x.address} (${x.netmask})`}));
-    return `<section class="card stack"><div class="row between"><h2>Network access</h2>${badge(n.secure,n.secure?'Trusted TLS configured':'TLS configured','Local HTTP')}</div><p class="muted">One database and server. Windows loopback stays available independently of these two optional listeners. Choose the clinic Wi-Fi/Ethernet address for LAN and the VirtualBox host-only address for the VM.</p><div class="setup-grid">${endpointCard(n,'lan','Phones & tablets','Clinic Wi-Fi or Ethernet · port '+n.lan.port)}${endpointCard(n,'vm','Virtual workstation','Host-only network · port '+n.vm.port)}</div><form id="network-form" class="stack"><h3>Detected network interfaces</h3><div class="setup-grid"><label>Clinic LAN interface<select name="lanHost" ${!local?'disabled':''}>${choices(addresses,'address','Do not configure LAN',n.lan.host)}</select></label><label>VirtualBox host-only interface<select name="vmHost" ${!local?'disabled':''}>${choices(addresses,'address','Do not configure VM network',n.vm.host)}</select></label></div>${!addresses.length?'<p class="flag">No private network interfaces detected. Connect to the clinic network or create the VirtualBox host-only adapter, then refresh.</p>':''}${!n.secure?`<label class="row"><input type="checkbox" name="demoAllowed" ${n.demoAllowed?'checked':''} ${!local?'disabled':''}> Allow HTTP network testing with synthetic records only</label><p class="flag">Network HTTP is not encrypted. Configure a trusted certificate and scoped Windows firewall before actual clinic use. Never expose this server to the internet.</p>`:`<input type="hidden" name="demoAllowed" value="">`}<div class="row"><button class="primary" ${!local?'disabled':''}>Save network configuration</button>${btn('refresh','Refresh detected interfaces')}</div><p class="muted">Disable an active endpoint before changing its address. If the address changes, select the new interface and re-enable it here. Firewall and certificate trust are configured on the host, not in the browser.</p></form></section>`;
-  }
-  function workstationHTML(ws,devices){
-    const d=ws?.diagnostics||{},c=ws?.config||{},online=!!ws?.online,working=['queued','running'].includes(ws?.job?.state),blocked=!local||!online||working;
-    const monitors=d.monitors||[],vms=(d.vms||[]).filter(v=>v.name==='Clinic-Assistant'),usb=(d.usb||[]).map(x=>({...x,name:`${x.name||x.id}${x.serial?'':' · no stable serial'}`}));
-    const configured=!!(c.monitor&&c.vm&&c.keyboard&&c.mouse),running=(d.running||[]).includes(c.vm);const info=d.vmInfo?.[c.vm];
-    const guest=devices.some(x=>x.type.toLowerCase()==='vm'&&x.online);
-    return `<section class="card stack"><div class="row between"><h2>Virtual workstation</h2>${badge(online,'Helper connected','Helper offline')}</div><p class="muted">The Windows helper is included in the launcher. Run <code>npm run workstation</code> in a second terminal if you started the server without the helper. Install VirtualBox and create a Lubuntu VM named <strong>Clinic-Assistant</strong> before assigning it.</p><details><summary>First-time VirtualBox setup</summary><ol><li>Install VirtualBox and create the Lubuntu VM named Clinic-Assistant.</li><li>Add a VirtualBox host-only network and select its Windows IPv4 address in Network access.</li><li>Start the helper, identify monitors and select the secondary display and dedicated USB devices.</li><li>Save the configuration, apply USB bindings and start the VM. Install Chromium and the included setup-lubuntu-kiosk.sh script inside the guest.</li><li>Pair the VM as Assistant, test input isolation and failure recovery, then enable automatic startup if safe.</li></ol><p class="muted">The VM installer and OS are not bundled. Read docs/DEPLOYMENT_GUIDE.md for commands and security checks.</p></details><div class="setup-grid"><div class="setup-stat"><span class="muted">Host</span><strong>${esc(d.os||'Not detected')}</strong><span>${esc(d.cpu||'')} ${d.ramGB?`· ${esc(d.ramGB)} GB RAM`:''}</span></div><div class="setup-stat"><span class="muted">VirtualBox / virtualization</span><strong>${esc(d.vboxVersion||'Not detected')}</strong><span>${esc(d.virtualization||'Unknown')}</span></div><div class="setup-stat"><span class="muted">Assistant VM</span><strong>${running?'Running':c.vm?'Stopped':'Unassigned'}</strong><span>${guest?'Assistant guest app connected':'Guest app not detected'}</span>${info?`<span>${esc(info.cpus)} vCPU · ${esc(info.memory)} MB RAM</span>`:''}</div></div>${d.error?`<p class="flag">${esc(d.error)}</p>`:''}<div class="row">${btn('ws-refresh','Detect hardware','',blocked)}${btn('ws-identify','Identify monitors','',blocked)}${btn('refresh','Refresh status')}</div><div class="monitor-grid">${monitors.map((m,i)=>`<div class="monitor-card ${m.id===c.monitor?'assigned':''}"><div class="monitor-face">${i+1}</div><strong>${m.primary?'Doctor / primary':m.id===c.monitor?'Assistant / assigned':'Available display'}</strong><small>${esc(m.name||m.id)}</small></div>`).join('')||'<p class="muted">No display diagnostics. Start the Windows helper to detect displays.</p>'}</div><details><summary>Detected Windows keyboards and mice</summary>${(d.inputDevices||[]).map(i=>`<p class="muted">${esc(i.kind)} · ${esc(i.name)} · ${esc(i.id)}</p>`).join('')||'<p class="muted">No Windows input diagnostics available.</p>'}</details><form id="workstation-form" class="stack"><h3>Assign the workstation</h3><div class="setup-grid"><label>Assistant display<select name="monitor" ${blocked?'disabled':''}>${choices(monitors.filter(x=>!x.primary),'id','Select secondary monitor',c.monitor)}</select></label><label>Clinic VM<select name="vm" ${blocked?'disabled':''}>${choices(vms,'id','Select Clinic-Assistant',c.vm)}</select></label><label>Assistant keyboard<select name="keyboard" ${blocked?'disabled':''}>${choices(usb,'id','Select USB keyboard',c.keyboard)}</select></label><label>Assistant mouse<select name="mouse" ${blocked?'disabled':''}>${choices(usb,'id','Select USB mouse',c.mouse)}</select></label></div><p class="muted">Only assign the assistant's dedicated devices. Exact automatic filters require unique stable serial numbers. If the device cannot be safely identified, use manual VirtualBox setup or a tablet.</p><label class="row"><input type="checkbox" name="validated" ${c.validated?'checked':''} ${blocked?'disabled':''}> Physical isolation and failure handling verified for these saved assignments</label><label class="row"><input type="checkbox" name="autoStart" ${c.autoStart?'checked':''} ${blocked?'disabled':''}> Start assistant VM after Windows login</label><label class="row"><input type="checkbox" name="recover" ${c.recover?'checked':''} ${blocked?'disabled':''}> Recover VM after failure (bounded retries)</label><div class="row"><button class="primary" ${blocked?'disabled':''}>Save workstation configuration</button></div></form><div class="row">${btn('ws-configure','Apply USB bindings','',blocked||!configured||running)}${btn('ws-start','Start VM','',blocked||!configured||running)}${btn('ws-stop','Stop VM','',blocked||!running)}${btn('ws-restart','Restart VM','',blocked||!configured||!running)}${btn('ws-open','Open doctor app','',blocked)}</div>${ws?.job?`<p class="${ws.job.state==='failed'?'flag':'muted'}" role="status">Last operation: ${esc(ws.job.action)} · ${esc(ws.job.state)} ${esc(ws.job.message||'')}</p>`:''}<p class="flag">Test simultaneous typing, separate mice, unplug/reconnect and VM crash behaviour before enabling automatic startup. The VM may release its input devices to Windows when it stops. Fullscreen is not a hardware security boundary.</p></section>`;
-  }
-  function deviceHTML(devices,sessions){
-    return `<section class="card stack"><div class="row between"><h2>Connected &amp; registered devices</h2>${btn('refresh','Refresh')}</div><p class="muted">Only app sessions and registered devices are listed. No Wi-Fi scanning. Pairing authorizes a device; its assigned account still needs a password.</p><div class="row"><label>Assign account<select id="pair-role"><option value="assistant" ${pairRole==='assistant'?'selected':''}>Assistant</option><option value="doctor" ${pairRole==='doctor'?'selected':''}>Doctor</option></select></label>${btn('code','Add device')}</div>${code&&code.expires>Date.now()?`<div class="pair-code"><span class="muted">Single-use pairing PIN</span><strong>${esc(code.code)}</strong><p>Expires ${esc(new Date(code.expires).toLocaleTimeString())}. Open the enabled LAN or VM address on the new device, enter the PIN, then approve the request below.</p></div>`:''}<h3>Registered devices</h3>${devices.map(d=>`<article class="card stack"><div class="row between"><strong>${esc(d.name)}</strong>${badge(d.online,'Online',d.state==='approved'?'Offline':esc(d.state))}</div><div class="muted">${esc(d.type)} · ${esc(d.role)} · ${esc(d.ip)}<br>Registered: ${esc(date(d.created))} · Last active: ${esc(date(d.last))}</div><div class="row">${d.state==='pending'?btn('approve','Approve',d.id)+btn('revoke','Reject',d.id):d.state==='approved'?btn('rename','Rename',d.id)+btn('signout','Sign out',d.id)+btn('revoke','Revoke',d.id):''}</div></article>`).join('')||'<p class="muted">No registered devices yet.</p>'}<h3>Signed-in sessions</h3><div class="setup-grid">${sessions.map(s=>`<div class="card stack"><div class="row between"><strong>${esc(s.device)}</strong>${badge(s.online,'Online','Inactive')}</div><div class="muted">${esc(s.role)} · ${esc(s.channel)} · ${esc(s.ip)}<br>Last active: ${esc(date(s.last))}</div>${s.current?'<span class="badge">This session</span>':btn('disconnect','Disconnect session',s.sid,!local)}</div>`).join('')||'<p class="muted">No active sessions.</p>'}</div></section>`;
-  }
-  function setupHTML(n,ws,devices){
-    const modes=[['single','Single PC','Test both roles in separate browser profiles.'],['lan','Local network','Assistant uses a phone, tablet or another PC.'],['vm','Dual monitor','Assistant uses the designated Lubuntu VM.'],['hybrid','Hybrid','VM and additional paired devices.']];
-    const c=ws?.config||{};
-    return `<section class="card stack setup-intro"><div class="row between"><div><h2>${n.setupComplete?'Clinic deployment':'First-run setup'}</h2><p class="muted">Choose a preferred mode. You can change it and use additional devices at any time.</p></div>${badge(n.setupComplete,'Setup saved','Setup not finished')}</div><form id="setup-form" class="stack"><div class="setup-grid modes">${modes.map(([v,t,d])=>`<label class="mode-option"><input type="radio" name="mode" value="${v}" ${n.mode===v?'checked':''} ${!local?'disabled':''}><span><strong>${t}</strong><small>${d}</small></span></label>`).join('')}</div><div class="setup-grid"><div class="setup-stat"><span class="muted">1. Local server</span><strong>Running</strong><span>Both accounts initialized</span></div><div class="setup-stat"><span class="muted">2. Network</span><strong>${n.lan.enabled||n.vm.enabled?'Available':'Optional'}</strong><span>${n.lan.enabled?'LAN on':'LAN off'} · ${n.vm.enabled?'VM network on':'VM network off'}</span></div><div class="setup-stat"><span class="muted">3. Virtual workstation</span><strong>${c.validated?'Isolation confirmed':ws?.online?'Ready to configure':'Optional'}</strong><span>${c.vm?'VM assigned':'VM not assigned'}</span></div><div class="setup-stat"><span class="muted">4. Device pairing</span><strong>${devices.filter(d=>d.state==='approved').length} approved</strong><span>Pair additional clients below</span></div></div><p class="muted">Saving the preferred mode does not automatically enable unsafe network access or approve the VM. You can finish setup now and test optional hardware later. Sections below adapt to the selected mode.</p><div class="row"><button class="primary" ${!local?'disabled':''}>${n.setupComplete?'Save preferred mode':'Finish setup'}</button><button type="button" data-page="doctor">Open prescriptions</button></div></form></section>`;
-  }
-  function schedule(el){clearTimeout(timer);timer=setTimeout(()=>{if(el.isConnected)render(el)},5000)}
-  async function render(el,force=false){
-    if(!el||!el.isConnected)return;
-    if(mounted!==el){mounted=el;dirty=false;last='';el.oninput=e=>{if(e.target.closest('form'))dirty=true;if(e.target.id==='pair-role')pairRole=e.target.value}}
-    if(dirty&&!force){schedule(el);return}
-    const g=++generation;
-    try{
-      const [n,devices,ws,sessions,me]=await Promise.all([api('deployment/network'),api('devices'),api('workstation'),api('deployment/sessions'),api('me')]);
-      if(g!==generation||!el.isConnected||(!force&&dirty))return;
-      if(!force&&el.contains(document.activeElement)&&document.activeElement?.closest('form'))return;
-      local=me.local;
-      const active=sessions.map(s=>({...s,current:s.sid===me.sid}));
-      const snapshot=JSON.stringify([n,devices,ws,active,code&&code.expires>Date.now()?code:null,local]);
-      if(force||snapshot!==last){const mode=n.mode||'single',showNet=['lan','vm','hybrid'].includes(mode),showWs=['vm','hybrid'].includes(mode);el.innerHTML=(!local?'<p class="flag">Open the doctor interface on the host PC to change network and workstation configuration.</p>':'')+setupHTML(n,ws,devices)+(showNet?networkHTML(n):'<p class="muted">Network access settings appear when a Local network, Dual monitor or Hybrid mode is selected above.</p>')+(showWs?workstationHTML(ws,devices):'<p class="muted">The virtual workstation section appears after selecting Dual monitor or Hybrid mode.</p>')+deviceHTML(devices,active);last=snapshot;dirty=false}
-    }catch(e){if(el.isConnected&&g===generation){el.innerHTML='<section class="card flag"></section>';el.firstChild.textContent=e.message}}
-    finally{if(el.isConnected&&g===generation)schedule(el)}
-  }
-  async function click(e,el){
-    const b=e.target.closest('[data-device-action]');if(!b||!el)return;const a=b.dataset.deviceAction,id=b.dataset.deviceId;
-    if(a==='copy'){try{await navigator.clipboard.writeText(id);toast('Address copied')}catch{prompt('Copy this address',id)}return}
-    if(dirty&&!confirm('Discard unsaved setup changes? Save the form first to keep them.'))return;
-    dirty=false;b.disabled=true;
-    try{
-      if(a==='code'){pairRole=el.querySelector('#pair-role').value;code=await api('devices/code','POST',{role:pairRole})}
-      else if(/^(lan|vm)-(on|off)$/.test(a)){const [channel,operation]=a.split('-');if(operation==='off'&&!confirm(`Disconnect ${channel.toUpperCase()} clients? Other endpoints stay running.`))return;await api(channel==='lan'?'deployment/network':'deployment/vm','PUT',{enabled:operation==='on'})}
-      else if(a.startsWith('ws-')){if(['ws-stop','ws-restart','ws-configure'].includes(a)&&!confirm('This may interrupt the assistant workstation or modify its USB bindings. Continue?'))return;await api('workstation/command','POST',{action:a.slice(3)});toast('Workstation operation queued')}
-      else if(a==='disconnect'){if(!confirm('Sign out this session?'))return;await api('deployment/sessions','PUT',{sid:id})}
-      else if(a!=='refresh'){let name;if(a==='rename'){name=prompt('New device name');if(!name)return}if(['revoke','signout'].includes(a)&&!confirm('Disconnect this device?'))return;await api('devices','PUT',{id,action:a,name})}
-      await render(el,true)
-    }catch(err){toast(err.message)}finally{b.disabled=false}
-  }
-  async function submit(e,el){
-    const f=e.target;if(!['workstation-form','network-form','setup-form'].includes(f.id))return;e.preventDefault();const data=Object.fromEntries(new FormData(f)),button=f.querySelector('button.primary');if(button)button.disabled=true;
-    try{
-      if(f.id==='workstation-form'){for(const k of ['autoStart','recover','validated'])data[k]=!!data[k];await api('workstation','PUT',data)}
-      else if(f.id==='network-form'){data.demoAllowed=!!data.demoAllowed;await api('deployment/config','PUT',data)}
-      else await api('deployment/setup','PUT',{mode:data.mode,completed:true});
-      dirty=false;toast('Configuration saved');await render(el,true)
-    }catch(err){toast(err.message)}finally{if(button)button.disabled=false}
-  }
-  return {render,click,submit};
+export const seat = location.pathname.startsWith('/assistant/') ? 'assistant' : 'doctor';
+const bridge = window.chrome?.webview;
+
+export function ask(message) {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'seat-dialog';
+    dialog.innerHTML = '<form method="dialog" class="stack"><h2>Confirm action</h2><p></p><div class="row"><button value="cancel">Cancel</button><button class="primary" value="yes">Confirm</button></div></form>';
+    dialog.querySelector('p').textContent = message;
+    dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue === 'yes'); };
+    document.body.append(dialog);
+    dialog.showModal();
+  });
 }
-export function pairingScreen(app,api,onReady,esc){let timer;const show=async()=>{try{const {state}=await api('devices/status');if(state==='approved'){clearInterval(timer);onReady();return}if(state==='pending'){app.innerHTML='<main class="card auth stack"><h1>Awaiting approval</h1><p>Ask the doctor to approve this device in Workstations &amp; Devices.</p><button id="pair-refresh">Check status</button></main>';app.querySelector('#pair-refresh').onclick=show;return}app.innerHTML=`<main class="card auth stack"><h1>Pair this device</h1><p class="muted">Ask the doctor for a temporary pairing PIN.</p><form id="pair-form" class="stack"><label>PIN<input name="code" inputmode="numeric" pattern="[0-9]{6}" required></label><label>Device name<input name="name" maxlength="60" required></label><label>Device type<select name="type"><option>Phone</option><option>Tablet</option><option>VM</option><option>PC</option></select></label><button class="primary">Request access</button><p class="error" id="pair-error">${state==='revoked'||state==='expired'?'Previous registration is no longer valid.':''}</p></form></main>`;app.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api('devices/request','POST',Object.fromEntries(new FormData(e.target)));show()}catch(err){app.querySelector('#pair-error').textContent=err.message}}}catch(err){app.textContent=err.message}};show();timer=setInterval(async()=>{try{const {state}=await api('devices/status');if(state==='approved'){clearInterval(timer);onReady()}else if(state==='expired'||state==='revoked'){if(!app.querySelector('#pair-form'))show()}}catch{}},4000)}
+
+export function createDeviceUI({api,esc,toast,finish}) {
+  let host, state, screens, step, busy = false, watch;
+  const titles = ['Check this PC','Arrange windows','Connect input','Finish setup'];
+  const button = (action,label,primary=false,disabled=false) =>
+    `<button type="button" data-seat="${action}" class="${primary?'primary':''}" ${disabled?'disabled':''}>${label}</button>`;
+  const post = (action,body={}) => api('seat/'+action,'POST',body);
+
+  async function render(el) {
+    host = el;
+    el.innerHTML = '<p class="muted">Checking this computer…</p>';
+    try {
+      [state,screens] = await Promise.all([api('seat/status'),api('seat/monitors')]);
+      step = state.config.setupComplete ? 2 : state.config.setupStep;
+      el.onclick = handle;
+      draw();
+    } catch(e) { el.textContent = e.message; }
+  }
+
+  function draw(message='') {
+    if (!host?.isConnected) return;
+    const {config:c,driver,assistantReady,running,testing,trialPassed,error} = state;
+    const active = running && !testing;
+    const mouse = c.assistantMouseHardwareId, keyboard = c.assistantKeyboardHardwareId;
+    const display = screens.find(s=>s.deviceName===c.assistantMonitorDeviceName && !s.isPrimary);
+    const layout = display ? 'Assistant on screen '+(screens.indexOf(display)+1) : 'Both windows on the main screen';
+    const health = `<div class="seat-health ${driver.ready?'':'warning'}"><strong>${driver.ready?'Input driver ready':'Shared input mode'}</strong>
+      <div>${esc(driver.message)}</div>${driver.ready?'':'<p>Both windows still work with ordinary input. Run setup again to repair the driver, then restart Windows if requested.</p>'}
+      <details><summary>Diagnostic log</summary><code>${esc(driver.logPath)}</code></details></div>`;
+    const pages = [
+      `<h2>Set up the doctor and assistant windows</h2><p>Both accounts use one clinic database on this PC. You can change these choices later in Settings.</p>
+       <p>${screens.length} display${screens.length===1?'':'s'} detected · Assistant ${assistantReady?'ready':'starting'}</p>${health}`,
+      `<h2>Where should the assistant work?</h2><p>Use side by side on a laptop. Connect another screen whenever you’re ready.</p>
+       <div class="seat-screens">${screens.map((s,i)=>`<button data-seat="screen" data-index="${i}" aria-pressed="${s===display||(!display&&s.isPrimary)}"><strong>${i+1}</strong>${s.isPrimary?'Side by side':'Assistant fullscreen'}<small>${s.bounds.width} × ${s.bounds.height} · ${Math.round(s.dpiScale*100)}%</small></button>`).join('')}</div>
+       <div class="row">${button('monitors/identify','Identify screens')}${button('refresh','Refresh displays')}${button('relaunch-assistant','Restart assistant')}</div>`,
+      `<h2>Assistant mouse and keyboard</h2>
+       <p>Keep the touchpad and laptop keyboard for the doctor. A USB mouse is enough to try the assistant window today.</p>
+       ${health}
+       <div class="seat-line"><div><strong>Mouse</strong><small>${esc(mouse||'Use the external mouse')}</small></div>${button('bind/mouse',mouse?'Change mouse':'Detect mouse',!mouse,running||!driver.ready)}</div>
+       <div class="seat-line"><div><strong>Keyboard · optional</strong><small>${esc(keyboard||'Skip until a second keyboard is connected')}</small></div>${button('bind/keyboard',keyboard?'Change keyboard':'Detect keyboard',false,running||!driver.ready)}</div>
+       <div class="row"><label>Pointer speed<select id="seat-speed">${[.5,.75,1,1.25,1.5,2,3,4].map(v=>`<option ${c.cursorSensitivity===v?'selected':''} value="${v}">${v}×</option>`).join('')}</select></label>${button('sensitivity','Apply speed',false,running)}</div>
+       <div class="seat-health"><strong>${testing?'Test in progress':active?'Routing enabled':trialPassed?'Mouse test passed':'Windows controls all devices'}</strong>
+       <p>${testing?'Use the USB mouse to click the target in the assistant window within 30 seconds.':active?'Use the touchpad for this window.':'Test the pointer in the assistant window before enabling routing.'}</p>
+       <div class="row">${running?button('stop','Stop routing',true):button('test','Test mouse',true,!driver.ready||!mouse||!assistantReady)}
+       ${trialPassed&&!running?button('enable','Enable routing',true):''}${button('unbind-all','Unbind both',false,!mouse&&!keyboard)}</div>
+       <small>Emergency stop · Ctrl + Alt + Shift + F12 or Release all input in the tray</small></div>`,
+      `<h2>Your clinic is ready</h2><p>${layout}</p><p>${active?'Assistant input enabled':'Both windows use ordinary Windows input.'}</p>
+       <label class="row"><input id="start-login" type="checkbox" ${c.autoStartEnabled?'checked':''}> Start with Windows</label>
+       <p class="muted">Use the tray icon to open settings, release input, or restart the assistant window.</p>`
+    ];
+    host.innerHTML = `<section class="card stack seat-panel">
+      <nav class="seat-progress" aria-label="Desktop setup">${titles.map((title,i)=>`<button data-seat="step" data-index="${i}" aria-current="${i===step?'step':'false'}">${i+1} · ${title}</button>`).join('')}</nav>
+      ${state.warning?`<p class="flag">${esc(state.warning)}</p>`:''}
+      ${pages[step]}
+      <p role="status" class="seat-message">${esc(message||(!running&&error)||'')}</p>
+      <div class="row between"><div class="row">${step?button('back','Back'):''}${button('later','Finish later')}</div>${step===3?button('finish','Open prescriptions',true):button('next','Next',true,testing)}</div>
+    </section>`;
+    clearTimeout(watch);
+    if (running || !assistantReady) watch = setTimeout(poll,1000);
+  }
+
+  async function poll() {
+    if (!host?.isConnected || busy) return;
+    try {
+      const fresh = await api('seat/status');
+      if (fresh.running!==state.running || fresh.testing!==state.testing || fresh.assistantReady!==state.assistantReady) {
+        state = fresh;
+        draw();
+      } else if (fresh.running || !fresh.assistantReady) watch = setTimeout(poll,1000);
+    } catch(e) { toast(e.message); }
+  }
+
+  async function handle(e) {
+    const b = e.target.closest('button[data-seat]');
+    if (!b) return;
+    const a = b.dataset.seat;
+    if (busy) { if (a==='stop') await post('stop').catch(err=>toast(err.message)); return; }
+    busy = true;
+    try {
+      if (step===3 && ['next','step','back','finish'].includes(a)) {
+        const enabled = host.querySelector('#start-login').checked;
+        if (enabled!==state.config.autoStartEnabled) state = await post('autostart',{enabled});
+      }
+      if (['back','next','step'].includes(a)) {
+        step = a==='step'?Number(b.dataset.index):step+(a==='next'?1:-1);
+        state = await post('setup',{step,enabled:state.config.setupComplete});
+      } else if (a==='finish'||a==='later') {
+        if (state.testing) await post('stop');
+        await post('setup',{step,enabled:a==='finish'});
+        finish();
+        return;
+      } else if (a==='screen') {
+        const s = screens[Number(b.dataset.index)];
+        state = await post('monitors/select',{deviceName:s.isPrimary?null:s.deviceName});
+      } else if (a==='refresh') {
+        state = await api('seat/status');
+      } else if (a==='sensitivity') {
+        state = await post(a,{sensitivity:Number(host.querySelector('#seat-speed').value)});
+      } else {
+        if (a.startsWith('bind/')) {
+          host.innerHTML = `<section class="card stack"><h2>${a==='bind/mouse'?'Move the assistant mouse':'Press a key on the external keyboard'}</h2>
+            <p>Listening for 10 seconds. Leave the doctor devices still.</p>${button('stop','Cancel')}</section>`;
+        }
+        state = await post(a);
+      }
+      screens = await api('seat/monitors');
+      draw();
+    } catch(err) {
+      state = await api('seat/status').catch(()=>state);
+      draw(err.message);
+    } finally { busy = false; }
+  }
+  bridge?.addEventListener('message',e=>{ if (['stopped','trial-passed'].includes(e.data)) poll(); });
+  return {render};
+}
+
+if (seat === 'assistant') {
+  document.addEventListener('contextmenu',e => e.preventDefault());
+  const cursor = document.createElement('div');
+  cursor.id = 'seat2-cursor';
+  cursor.hidden = true;
+  cursor.innerHTML = '<svg viewBox="0 0 24 30" width="24" height="30"><path d="M2 2v23l6-6 5 10 5-3-5-10h9Z" fill="#097a6b" stroke="white" stroke-width="2"/></svg>';
+  document.body.append(cursor);
+  let trial;
+  bridge?.addEventListener('message',({data})=>{
+    if (!['routing','trial','released'].includes(data)) return;
+    cursor.hidden = data==='released';
+    document.body.append(cursor);
+    trial?.remove();
+    if (data==='trial') {
+      trial = document.createElement('dialog');
+      trial.className = 'seat-dialog';
+      trial.innerHTML = '<h2>Assistant pointer test</h2><p>Move the green pointer with the USB mouse and click below.</p><button class="primary">I can click here</button>';
+      document.body.append(trial);
+      trial.oncancel = e=>e.preventDefault();
+      trial.querySelector('button').onclick = () => bridge.postMessage('trial-click');
+      trial.showModal();
+    }
+  });
+  document.addEventListener('mousemove',e=>{
+    if (cursor.hidden) return;
+    const top = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body;
+    if (cursor.parentNode !== top) top.append(cursor);
+    cursor.style.transform = `translate3d(${e.clientX}px,${e.clientY}px,0)`;
+  },true);
+
+  // Keep form values, validation and change handlers. Use an HTML chooser for routed clicks.
+  document.addEventListener('mousedown',e=>{
+    const field = e.target.closest('select');
+    if (!field || field.disabled) return;
+    e.preventDefault();
+    const dialog = document.createElement('dialog');
+    dialog.className = 'seat-dialog';
+    const list = document.createElement('div');
+    list.className = 'stack';
+    for (const item of field.options) {
+      const choice = document.createElement('button');
+      choice.textContent = item.text;
+      choice.disabled = item.disabled;
+      choice.className = item.selected?'primary':'';
+      choice.onclick = () => {
+        field.value = item.value;
+        dialog.close();
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+        field.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      list.append(choice);
+    }
+    const cancel = document.createElement('button');
+    cancel.textContent = 'Cancel';
+    cancel.onclick = ()=>dialog.close();
+    list.append(cancel);
+    dialog.append(list);
+    dialog.onclose = () => dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+  },true);
+}

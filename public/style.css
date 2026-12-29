@@ -810,6 +810,30 @@ button.slot.available { box-shadow: none; }
   .preview-grid { grid-template-columns: 1fr !important; }
 }
 
+/* Desktop setup */
+[hidden] { display: none !important; }
+.seat-panel { max-width: 760px; gap: 1rem; }
+.seat-panel p, .seat-panel h2 { margin: 0; }
+.seat-progress, .seat-screens { display: flex; flex-wrap: wrap; gap: .45rem; }
+.seat-progress { border-bottom: 1px solid var(--border); padding-bottom: .8rem; }
+.seat-progress button { border: 0; padding: .45rem .65rem; color: var(--text-muted); }
+.seat-progress [aria-current=step], .seat-screens [aria-pressed=true] {
+  background: var(--primary-soft); color: var(--primary-hover); box-shadow: inset 0 0 0 1px var(--primary-border);
+}
+.seat-screens button { display: grid; text-align: left; min-width: 155px; gap: .25rem; padding: 1rem; }
+.seat-screens strong { font-size: 1.6rem; }
+.seat-line { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.seat-panel small, .seat-health code { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
+.seat-health { padding: .9rem 1rem; background: var(--primary-soft); border-radius: 10px; display: grid; gap: .45rem; }
+.seat-health.warning { background: var(--warn-bg); }
+.seat-health summary { cursor: pointer; font-size: .86rem; }
+.seat-message { color: var(--danger); }
+.seat-message:empty { display: none; }
+.seat-dialog { width: min(24rem, 90vw); }
+#seat2-cursor { pointer-events: none; position: fixed; z-index: 2147483647; inset: 0 auto auto 0;
+  margin: 0; padding: 0; width: 24px; height: 30px; background: transparent; border: 0; }
+@media print { #seat2-cursor { display: none !important; } }
+
 /* ---------- print (unchanged output contract) ---------- */
 @media print {
   body { background: white !important; color: black !important; }
