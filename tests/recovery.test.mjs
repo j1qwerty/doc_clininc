@@ -15,7 +15,7 @@ test('live events, offline amendment, permissions, backup and restart recovery',
     const res=await fetch(url+path,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(method==='GET'?{}:{'Content-Type':'application/json'})},...(method==='GET'?{}:{body:JSON.stringify(data??{})})});
     return {status:res.status,data:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};
   }
-  async function start(){child=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:String(port),CLINIC_DATA:dir},stdio:'ignore'});for(let i=0;i<80;i++){try{await request('setup');return}catch{await new Promise(r=>setTimeout(r,50))}}throw Error('Server failed to start')}
+  async function start(){child=spawn(process.execPath,['tests/http-adapter.mjs'],{env:{...process.env,PORT:String(port),CLINIC_DATA:dir},stdio:'ignore'});for(let i=0;i<80;i++){try{await request('setup');return}catch{await new Promise(r=>setTimeout(r,50))}}throw Error('Server failed to start')}
   async function stop(){if(child&&child.exitCode===null){child.kill();await once(child,'exit')}}
   t.after(async()=>{await stop();rmSync(dir,{recursive:true,force:true})});
   await start();

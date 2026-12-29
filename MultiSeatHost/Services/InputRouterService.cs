@@ -119,13 +119,16 @@ public sealed class InputRouterService : IDisposable
             kp = d => Native.IsKeyboard(d); mp = d => Native.IsMouse(d);
             Native.SetFilter(ctx, kp, 0xFFFF); Native.SetFilter(ctx, mp, 0xFFFF);
             var ids = new Dictionary<int, string>();
+            var idBytes = new Dictionary<int, byte[]>();
+            var idScratch = new byte[2048];
             // Enumerate the complete driver slot range before suppressing anything, so duplicate IDs
             // are rejected before either matching device can be captured.
             for (int d = 1; d <= 20; d++)
             {
                 if (Native.IsMouse(d) == 0 && Native.IsKeyboard(d) == 0) continue;
-                string discovered = ReadHardwareId(ctx, d);
-                if (discovered.Length > 0) ids[d] = discovered;
+                int byteCount = ReadHardwareIdBytes(ctx, d, idScratch);
+                string discovered = byteCount == 0 ? "" : Encoding.Unicode.GetString(idScratch, 0, byteCount).Split('\0', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+                if (discovered.Length > 0) { ids[d] = discovered; idBytes[d] = idScratch.AsSpan(0, byteCount).ToArray(); }
             }
             var mouseMatches = ids.Where(x => Native.IsMouse(x.Key) != 0 && x.Value == wantedMouse).ToArray();
             var keyMatches = wantedKeyboard is null ? Array.Empty<KeyValuePair<int, string>>() : ids.Where(x => Native.IsKeyboard(x.Key) != 0 && x.Value == wantedKeyboard).ToArray();
@@ -139,11 +142,10 @@ public sealed class InputRouterService : IDisposable
                 if (d <= 0) continue;
                 bool key = Native.IsKeyboard(d) != 0, mouse = Native.IsMouse(d) != 0;
                 if (!key && !mouse) continue;
-                string currentId = ReadHardwareId(ctx, d);
-                if (!ids.TryGetValue(d, out string? id)) throw new IOException("A new input device appeared while routing; routing stopped to prevent ID ambiguity.");
-                else if (currentId.Length == 0 || !string.Equals(id, currentId, StringComparison.Ordinal))
+                int currentBytes = ReadHardwareIdBytes(ctx, d, idScratch);
+                if (!idBytes.TryGetValue(d, out byte[]? expectedId)) throw new IOException("A new input device appeared while routing; routing stopped to prevent ID ambiguity.");
+                else if (currentBytes == 0 || !idScratch.AsSpan(0, currentBytes).SequenceEqual(expectedId))
                     throw new IOException("A device changed or disappeared while routing; routing stopped.");
-                if (id.Length == 0) { var raw = default(Stroke); if (Native.Receive(ctx, d, ref raw, 1) > 0) Pass(ctx, d, ref raw); continue; }
                 var stroke = default(Stroke);
                 if (Native.Receive(ctx, d, ref stroke, 1) <= 0) throw new IOException("Input receive failed.");
                 bool bound = (mouse && d == mouseDevice) || (key && d == keyboardDevice && wantedKeyboard is not null);
@@ -224,6 +226,11 @@ public sealed class InputRouterService : IDisposable
         var state = new byte[256]; Native.GetKeyboardState(state);
         var layout = Native.GetKeyboardLayout(0);
         uint vk = Native.MapVirtualKeyEx(s.KeyCode, 3, layout);
+        int modifierBits = Volatile.Read(ref modifiers);
+        state[0x10] = (byte)(((modifierBits & 12) != 0) ? 0x80 : 0);
+        state[0x11] = (byte)(((modifierBits & 3) != 0) ? 0x80 : 0);
+        state[0x12] = (byte)(((modifierBits & 48) != 0) ? 0x80 : 0);
+        state[vk & 0xff] = up ? (byte)0 : (byte)0x80;
         var chars = new StringBuilder(8);
         int count = Native.ToUnicodeEx(vk, s.KeyCode, state, chars, chars.Capacity, 0, layout);
         string text = count > 0 ? chars.ToString(0, count) : "";
@@ -265,8 +272,13 @@ public sealed class InputRouterService : IDisposable
         var bytes = new byte[2048]; uint n = Native.GetHardwareId(ctx, d, bytes, (uint)bytes.Length); int safe = Math.Min((int)n, bytes.Length) & ~1;
         return safe <= 0 ? "" : Encoding.Unicode.GetString(bytes, 0, safe).Split('\0', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
     }
+    private static int ReadHardwareIdBytes(IntPtr ctx, int d, byte[] buffer)
+    {
+        uint count = Native.GetHardwareId(ctx, d, buffer, (uint)buffer.Length);
+        return Math.Min((int)count, buffer.Length) & ~1;
+    }
     private void RaiseStopped() { if (Interlocked.Exchange(ref stoppedRaised, 1) == 0) try { Stopped?.Invoke(); } catch { } }
-    private sealed record QueuedInput(bool Mouse, Stroke Stroke);
+    private readonly record struct QueuedInput(bool Mouse, Stroke Stroke);
 
     [StructLayout(LayoutKind.Explicit, Size = 20)] private struct Stroke
     {

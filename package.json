@@ -1,15 +1,10 @@
 {
-  "name": "doc-clinic",
-  "version": "0.5.0",
+  "name": "doc-clinic-desktop",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=22.16.0"
-  },
   "scripts": {
-    "start": "node deployment/launch.mjs",
-    "test": "node --test tests/*.test.mjs",
-    "workstation": "node deployment/workstation-agent.mjs",
-    "server": "node server.mjs"
+    "start": "dotnet run --project MultiSeatHost/MultiSeatHost.csproj",
+    "test": "node --test tests/*.test.mjs"
   }
 }

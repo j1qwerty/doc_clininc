@@ -1,11 +1,8 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-where node >nul 2>nul
-if errorlevel 1 (
-  echo Install Node.js 22.16 or newer before starting Doc Clinic.
-  pause
+if not exist "%~dp0MultiSeatHost.exe" (
+  echo Doc Clinic desktop host is missing from this folder.
   exit /b 1
 )
-echo Starting the clinic server and Windows workstation helper. Keep this window open.
-node deployment/launch.mjs
-pause
+start "Doc Clinic" "%~dp0MultiSeatHost.exe"
