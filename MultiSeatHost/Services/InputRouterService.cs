@@ -21,7 +21,9 @@ public sealed class InputRouterService : IDisposable
     private string? wantedMouse, wantedKeyboard;
     private int mouseDevice, keyboardDevice;
     private double sensitivity;
-    private long pointerX, pointerY;
+    private double pointerX, pointerY;
+    private bool capsLock;
+    private readonly int[] chord = new int[21];
     private bool disposed;
     private string? lastError;
     private int stoppedRaised;
@@ -55,6 +57,12 @@ public sealed class InputRouterService : IDisposable
             wantedMouse = mouseId; wantedKeyboard = string.IsNullOrWhiteSpace(keyboardId) ? null : keyboardId;
             this.sensitivity = sensitivity; this.viewport = viewport; this.dispatch = dispatch;
             lastError = null; stoppedRaised = 0;
+            modifiers = mouseButtons = 0;
+            capsLock = false;
+            Array.Clear(chord);
+            var dimensions = viewport();
+            pointerX = dimensions.Width / (2d * dimensions.Scale);
+            pointerY = dimensions.Height / (2d * dimensions.Scale);
             stop = new CancellationTokenSource();
             queue = Channel.CreateBounded<QueuedInput>(new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true });
             _ = DispatchLoopAsync(queue, viewport, dispatch, stop.Token);
@@ -69,7 +77,7 @@ public sealed class InputRouterService : IDisposable
         lock (gate) { cts = stop; }
         if (cts is null) return;
         try { cts.Cancel(); } catch (ObjectDisposedException) { }
-        while (queue?.Reader.TryRead(out _) == true) { }
+
         if (Thread.CurrentThread != captureThread) captureThread?.Join(1500);
     }
 
@@ -149,7 +157,7 @@ public sealed class InputRouterService : IDisposable
                 var stroke = default(Stroke);
                 if (Native.Receive(ctx, d, ref stroke, 1) <= 0) throw new IOException("Input receive failed.");
                 bool bound = (mouse && d == mouseDevice) || (key && d == keyboardDevice && wantedKeyboard is not null);
-                bool emergency = key && UpdateEmergency(stroke);
+                bool emergency = key && UpdateEmergency(d,stroke);
                 if (bound && !emergency)
                 {
                     var item = new QueuedInput(mouse, stroke);
@@ -170,6 +178,7 @@ public sealed class InputRouterService : IDisposable
             catch (Exception ex) { error ??= ex.Message; }
             try { if (ctx != IntPtr.Zero) Native.DestroyContext(ctx); } catch (Exception ex) { error ??= ex.Message; }
             GC.KeepAlive(kp); GC.KeepAlive(mp);
+            stop?.Cancel();
             queue?.Writer.TryComplete();
             lock (gate) { if (error is not null) lastError = error; stop?.Dispose(); stop = null; captureThread = null; }
             RaiseStopped();
@@ -183,18 +192,28 @@ public sealed class InputRouterService : IDisposable
         {
             await foreach (var item in ch.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
-                var vp = getViewport(); if (vp.Width <= 0 || vp.Height <= 0 || vp.Scale <= 0) continue;
-                if (item.Mouse) await DispatchMouse(item.Stroke, vp, send).ConfigureAwait(false);
-                else await DispatchKey(item.Stroke, send).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var vp = getViewport();
+                if (vp.Width <= 0 || vp.Height <= 0 || vp.Scale <= 0) throw new IOException("Assistant viewport unavailable.");
+                var task = item.Mouse ? DispatchMouse(item.Stroke, vp, send) : DispatchKey(item.Stroke, send);
+                await task.WaitAsync(TimeSpan.FromSeconds(2),ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { lock (gate) lastError ??= ex.Message; Stop(); }
+        catch (Exception ex)
+        {
+            lock (gate)
+            {
+                if (ct.IsCancellationRequested) return;
+                lastError = ex is TimeoutException ? "Assistant stopped responding. Input released." : "Assistant dispatch failed. Input released.";
+                stop?.Cancel();
+            }
+        }
     }
 
     private async Task DispatchMouse(Stroke s, (int Width, int Height, double Scale) vp, Func<string, object, Task> send)
     {
-        int dx = (int)Math.Round(s.X * sensitivity), dy = (int)Math.Round(s.Y * sensitivity);
+        double dx = s.X * sensitivity, dy = s.Y * sensitivity;
         pointerX = Math.Clamp(pointerX + dx, 0, Math.Max(0, (long)Math.Ceiling(vp.Width / vp.Scale) - 1));
         pointerY = Math.Clamp(pointerY + dy, 0, Math.Max(0, (long)Math.Ceiling(vp.Height / vp.Scale) - 1));
         double x = pointerX, y = pointerY;
@@ -202,7 +221,7 @@ public sealed class InputRouterService : IDisposable
         if ((s.State & MouseWheel) != 0 || (s.State & MouseHWheel) != 0)
         {
             int delta = unchecked((short)(s.Rolling & 0xffff));
-            await send("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = (s.State & MouseHWheel) != 0 ? delta : 0, deltaY = (s.State & MouseWheel) != 0 ? delta : 0, modifiers = Modifiers }).ConfigureAwait(false); return;
+            await send("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = (s.State & MouseHWheel) != 0 ? delta : 0, deltaY = (s.State & MouseWheel) != 0 ? -delta : 0, modifiers = Modifiers }).ConfigureAwait(false); return;
         }
         await SendButton(s.State, MouseLeftDown, MouseLeftUp, 1, "left", x, y, send).ConfigureAwait(false);
         await SendButton(s.State, MouseRightDown, MouseRightUp, 2, "right", x, y, send).ConfigureAwait(false);
@@ -223,17 +242,20 @@ public sealed class InputRouterService : IDisposable
     private async Task DispatchKey(Stroke s, Func<string, object, Task> send)
     {
         bool up = (s.KeyState & KeyUp) != 0;
-        var state = new byte[256]; Native.GetKeyboardState(state);
+        var state = new byte[256];
+        UpdateModifiers(ref modifiers, s);
+        if (!up && s.KeyCode == 0x3a) capsLock = !capsLock;
+        state[0x14] = capsLock ? (byte)1 : (byte)0;
         var layout = Native.GetKeyboardLayout(0);
-        uint vk = Native.MapVirtualKeyEx(s.KeyCode, 3, layout);
+        uint vk = Native.MapVirtualKeyEx((uint)(s.KeyCode | ((s.KeyState & KeyE0) != 0 ? 0xe000 : 0)), 3, layout);
         int modifierBits = Volatile.Read(ref modifiers);
         state[0x10] = (byte)(((modifierBits & 12) != 0) ? 0x80 : 0);
         state[0x11] = (byte)(((modifierBits & 3) != 0) ? 0x80 : 0);
         state[0x12] = (byte)(((modifierBits & 48) != 0) ? 0x80 : 0);
         state[vk & 0xff] = up ? (byte)0 : (byte)0x80;
         var chars = new StringBuilder(8);
-        int count = Native.ToUnicodeEx(vk, s.KeyCode, state, chars, chars.Capacity, 0, layout);
-        string text = count > 0 ? chars.ToString(0, count) : "";
+        int count = up || (modifierBits & 3) != 0 ? 0 : Native.ToUnicodeEx(vk, s.KeyCode, state, chars, chars.Capacity, 0, layout);
+        string text = count > 0 && !char.IsControl(chars[0]) ? chars.ToString(0, count) : "";
         string code = CodeFromScan(s.KeyCode, (s.KeyState & KeyE0) != 0);
         var data = new Dictionary<string, object?> { ["type"] = up ? "keyUp" : "keyDown", ["key"] = text.Length > 0 ? text : VirtualKeyName(vk), ["code"] = code, ["windowsVirtualKeyCode"] = vk, ["nativeVirtualKeyCode"] = s.KeyCode, ["modifiers"] = Modifiers };
         if (!string.IsNullOrEmpty(text) && !up) { data["text"] = text; data["unmodifiedText"] = text; }
@@ -249,23 +271,33 @@ public sealed class InputRouterService : IDisposable
             return ((bits & 48) != 0 ? 1 : 0) | ((bits & 3) != 0 ? 2 : 0) | ((bits & 12) != 0 ? 8 : 0);
         }
     }
-    private bool UpdateEmergency(Stroke s)
+    private static void UpdateModifiers(ref int bits, Stroke s)
     {
         bool down = (s.KeyState & KeyUp) == 0, ext = (s.KeyState & KeyE0) != 0;
         int bit = s.KeyCode switch { 0x1d => ext ? 2 : 1, 0x2a => 4, 0x36 => 8, 0x38 => ext ? 16 : 32, _ => 0 };
-        if (bit != 0) { if (down) Interlocked.Or(ref modifiers, bit); else Interlocked.And(ref modifiers, ~bit); }
-        return down && s.KeyCode == 0x58 && (Modifiers & 3) != 0 && (Modifiers & 12) != 0 && (Modifiers & 48) != 0;
+        if (down) bits |= bit;
+        else bits &= ~bit;
     }
-    private static string VirtualKeyName(uint vk) => vk switch { 0x0D => "Enter", 0x20 => " ", 0x08 => "Backspace", 0x09 => "Tab", 0x1B => "Escape", 0x25 => "ArrowLeft", 0x26 => "ArrowUp", 0x27 => "ArrowRight", 0x28 => "ArrowDown", _ => ((char)vk).ToString() };
+    private bool UpdateEmergency(int device, Stroke s)
+    {
+        ref int keys = ref chord[device];
+        UpdateModifiers(ref keys,s);
+        return (s.KeyState & KeyUp) == 0 && s.KeyCode == 0x58 &&
+               (keys & 3) != 0 && (keys & 12) != 0 && (keys & 48) != 0;
+    }
+    private static string VirtualKeyName(uint vk) => vk switch { 0xa0 or 0xa1 => "Shift", 0xa2 or 0xa3 => "Control", 0xa4 or 0xa5 => "Alt", 0x14 => "CapsLock", 0x0D => "Enter", 0x20 => " ", 0x08 => "Backspace", 0x09 => "Tab", 0x1B => "Escape", 0x25 => "ArrowLeft", 0x26 => "ArrowUp", 0x27 => "ArrowRight", 0x28 => "ArrowDown", _ => ((char)vk).ToString() };
     private static string CodeFromScan(ushort scan, bool extended) => scan switch
     {
         0x1C => extended ? "NumpadEnter" : "Enter", 0x01 => "Escape", 0x0E => "Backspace", 0x0F => "Tab", 0x39 => "Space",
         0x2A => "ShiftLeft", 0x36 => "ShiftRight", 0x1D => extended ? "ControlRight" : "ControlLeft", 0x38 => extended ? "AltRight" : "AltLeft",
         >= 0x3B and <= 0x44 => "F" + (scan - 0x3A), 0x57 => "F11", 0x58 => "F12",
-        _ => "Key" + ((char)('A' + Math.Clamp((int)scan - 0x1e, 0, 25)))
+        >= 0x10 and <= 0x19 => "Key" + "QWERTYUIOP"[scan-0x10],
+        >= 0x1e and <= 0x26 => "Key" + "ASDFGHJKL"[scan-0x1e],
+        >= 0x2c and <= 0x32 => "Key" + "ZXCVBNM"[scan-0x2c],
+        >= 2 and <= 11 => "Digit" + "1234567890"[scan-2],
+        0x48 => "ArrowUp", 0x50 => "ArrowDown", 0x4b => "ArrowLeft", 0x4d => "ArrowRight",
+        0x53 => "Delete", 0x3a => "CapsLock", _ => "Unidentified"
     };
-    private static int MouseButtons(ushort state) => ((state & MouseLeftDown) != 0 ? 1 : 0) | ((state & MouseRightDown) != 0 ? 2 : 0) | ((state & MouseMiddleDown) != 0 ? 4 : 0) | ((state & MouseButton4Down) != 0 ? 8 : 0) | ((state & MouseButton5Down) != 0 ? 16 : 0);
-    private static void Pass(IntPtr ctx, int d) { var s = default(Stroke); if (Native.Receive(ctx, d, ref s, 1) > 0) Pass(ctx, d, ref s); }
     private static void Pass(IntPtr ctx, int d, ref Stroke s) { if (Native.Send(ctx, d, ref s, 1) <= 0) throw new IOException("Input pass-through failed."); }
     private static string ReadHardwareId(IntPtr ctx, int d)
     {
@@ -299,9 +331,8 @@ public sealed class InputRouterService : IDisposable
         [DllImport(Dll, EntryPoint = "interception_receive", CallingConvention = CallingConvention.Cdecl)] internal static extern int Receive(IntPtr c, int d, ref Stroke s, uint n);
         [DllImport(Dll, EntryPoint = "interception_send", CallingConvention = CallingConvention.Cdecl)] internal static extern int Send(IntPtr c, int d, ref Stroke s, uint n);
         [DllImport(Dll, EntryPoint = "interception_get_hardware_id", CallingConvention = CallingConvention.Cdecl)] internal static extern uint GetHardwareId(IntPtr c, int d, [Out] byte[] b, uint size);
-        [DllImport("user32.dll")] internal static extern bool GetKeyboardState(byte[] state);
         [DllImport("user32.dll")] internal static extern IntPtr GetKeyboardLayout(uint id);
-        [DllImport("user32.dll")] internal static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder text, int size, uint flags, IntPtr layout);
-        [DllImport("user32.dll")] internal static extern uint MapVirtualKeyEx(uint code, uint mapType, IntPtr layout);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)] internal static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder text, int size, uint flags, IntPtr layout);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] internal static extern uint MapVirtualKeyEx(uint code, uint mapType, IntPtr layout);
     }
 }
