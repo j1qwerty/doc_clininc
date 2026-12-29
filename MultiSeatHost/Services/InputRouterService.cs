@@ -1,0 +1,295 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Channels;
+
+namespace MultiSeatHost.Services;
+
+/// <summary>Opt-in, hardware-ID-bound input forwarding through the installed Interception driver.</summary>
+public sealed class InputRouterService : IDisposable
+{
+    private const ushort KeyUp = 0x0001, KeyE0 = 0x0002, KeyE1 = 0x0004;
+    private const ushort MouseLeftDown = 0x0001, MouseLeftUp = 0x0002, MouseRightDown = 0x0004, MouseRightUp = 0x0008;
+    private const ushort MouseMiddleDown = 0x0010, MouseMiddleUp = 0x0020, MouseButton4Down = 0x0040, MouseButton4Up = 0x0080;
+    private const ushort MouseButton5Down = 0x0100, MouseButton5Up = 0x0200, MouseWheel = 0x0400, MouseHWheel = 0x0800;
+    private const int Capacity = 512;
+    private readonly object gate = new();
+    private CancellationTokenSource? stop;
+    private Thread? captureThread;
+    private Channel<QueuedInput>? queue;
+    private Func<(int Width, int Height, double Scale)>? viewport;
+    private Func<string, object, Task>? dispatch;
+    private string? wantedMouse, wantedKeyboard;
+    private int mouseDevice, keyboardDevice;
+    private double sensitivity;
+    private long pointerX, pointerY;
+    private bool disposed;
+    private string? lastError;
+    private int stoppedRaised;
+    private int mouseButtons;
+
+    public bool Running { get { lock (gate) return stop is not null; } }
+    public string? LastError { get { lock (gate) return lastError; } }
+    public event Action? Stopped;
+
+    public async Task<string> DetectAsync(bool keyboard, CancellationToken ct)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (stop is not null) throw new InvalidOperationException("Stop routing before detecting a device.");
+        }
+        return await Task.Run(() => DetectCore(keyboard, ct), ct).ConfigureAwait(false);
+    }
+
+    public void Start(string mouseId, string? keyboardId, double sensitivity,
+        Func<(int Width, int Height, double Scale)> viewport, Func<string, object, Task> dispatch)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mouseId);
+        ArgumentNullException.ThrowIfNull(viewport);
+        ArgumentNullException.ThrowIfNull(dispatch);
+        if (!double.IsFinite(sensitivity) || sensitivity <= 0 || sensitivity > 20) throw new ArgumentOutOfRangeException(nameof(sensitivity));
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (stop is not null) throw new InvalidOperationException("Input routing is already running.");
+            wantedMouse = mouseId; wantedKeyboard = string.IsNullOrWhiteSpace(keyboardId) ? null : keyboardId;
+            this.sensitivity = sensitivity; this.viewport = viewport; this.dispatch = dispatch;
+            lastError = null; stoppedRaised = 0;
+            stop = new CancellationTokenSource();
+            queue = Channel.CreateBounded<QueuedInput>(new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true });
+            _ = DispatchLoopAsync(queue, viewport, dispatch, stop.Token);
+            captureThread = new Thread(CaptureMain) { IsBackground = true, Name = "MultiSeat input capture" };
+            captureThread.Start();
+        }
+    }
+
+    public void Stop()
+    {
+        CancellationTokenSource? cts;
+        lock (gate) { cts = stop; }
+        if (cts is null) return;
+        try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        while (queue?.Reader.TryRead(out _) == true) { }
+        if (Thread.CurrentThread != captureThread) captureThread?.Join(1500);
+    }
+
+    public void Dispose()
+    {
+        lock (gate) { if (disposed) return; disposed = true; }
+        Stop();
+    }
+
+    private static string DetectCore(bool keyboard, CancellationToken ct)
+    {
+        IntPtr ctx = Native.CreateContext();
+        if (ctx == IntPtr.Zero) throw new InvalidOperationException("Interception context is unavailable.");
+        Native.Predicate kp = d => Native.IsKeyboard(d), mp = d => Native.IsMouse(d);
+        try
+        {
+            Native.SetFilter(ctx, kp, 0xFFFF); Native.SetFilter(ctx, mp, 0xFFFF);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < deadline)
+            {
+                ct.ThrowIfCancellationRequested();
+                int d = Native.WaitWithTimeout(ctx, 100);
+                if (d <= 0) continue;
+                if (Native.IsKeyboard(d) == 0 && Native.IsMouse(d) == 0) continue;
+                string id = ReadHardwareId(ctx, d);
+                var stroke = default(Stroke);
+                if (Native.Receive(ctx, d, ref stroke, 1) <= 0) throw new IOException("Input receive failed during device detection.");
+                bool isTargetType = keyboard ? Native.IsKeyboard(d) != 0 : Native.IsMouse(d) != 0;
+                bool qualifying = keyboard ? (stroke.KeyState & KeyUp) == 0 : stroke.X != 0 || stroke.Y != 0;
+                Pass(ctx, d, ref stroke);
+                if (id.Length > 0 && isTargetType && qualifying) return id;
+            }
+            throw new TimeoutException("No matching device input was detected within 10 seconds.");
+        }
+        finally { Native.SetFilter(ctx, kp, 0); Native.SetFilter(ctx, mp, 0); Native.DestroyContext(ctx); GC.KeepAlive(kp); GC.KeepAlive(mp); }
+    }
+
+    private void CaptureMain()
+    {
+        string? error = null;
+        IntPtr ctx = IntPtr.Zero;
+        Native.Predicate? kp = null, mp = null;
+        try
+        {
+            ctx = Native.CreateContext();
+            if (ctx == IntPtr.Zero) throw new InvalidOperationException("Interception context is unavailable.");
+            kp = d => Native.IsKeyboard(d); mp = d => Native.IsMouse(d);
+            Native.SetFilter(ctx, kp, 0xFFFF); Native.SetFilter(ctx, mp, 0xFFFF);
+            var ids = new Dictionary<int, string>();
+            // Enumerate the complete driver slot range before suppressing anything, so duplicate IDs
+            // are rejected before either matching device can be captured.
+            for (int d = 1; d <= 20; d++)
+            {
+                if (Native.IsMouse(d) == 0 && Native.IsKeyboard(d) == 0) continue;
+                string discovered = ReadHardwareId(ctx, d);
+                if (discovered.Length > 0) ids[d] = discovered;
+            }
+            var mouseMatches = ids.Where(x => Native.IsMouse(x.Key) != 0 && x.Value == wantedMouse).ToArray();
+            var keyMatches = wantedKeyboard is null ? Array.Empty<KeyValuePair<int, string>>() : ids.Where(x => Native.IsKeyboard(x.Key) != 0 && x.Value == wantedKeyboard).ToArray();
+            if (mouseMatches.Length != 1 || wantedKeyboard is not null && keyMatches.Length != 1)
+                throw new InvalidOperationException("A bound hardware ID is missing or matches multiple devices.");
+            mouseDevice = mouseMatches[0].Key;
+            keyboardDevice = keyMatches.Length == 1 ? keyMatches[0].Key : 0;
+            while (!stop!.IsCancellationRequested)
+            {
+                int d = Native.WaitWithTimeout(ctx, 100);
+                if (d <= 0) continue;
+                bool key = Native.IsKeyboard(d) != 0, mouse = Native.IsMouse(d) != 0;
+                if (!key && !mouse) continue;
+                string currentId = ReadHardwareId(ctx, d);
+                if (!ids.TryGetValue(d, out string? id)) throw new IOException("A new input device appeared while routing; routing stopped to prevent ID ambiguity.");
+                else if (currentId.Length == 0 || !string.Equals(id, currentId, StringComparison.Ordinal))
+                    throw new IOException("A device changed or disappeared while routing; routing stopped.");
+                if (id.Length == 0) { var raw = default(Stroke); if (Native.Receive(ctx, d, ref raw, 1) > 0) Pass(ctx, d, ref raw); continue; }
+                var stroke = default(Stroke);
+                if (Native.Receive(ctx, d, ref stroke, 1) <= 0) throw new IOException("Input receive failed.");
+                bool bound = (mouse && d == mouseDevice) || (key && d == keyboardDevice && wantedKeyboard is not null);
+                bool emergency = key && UpdateEmergency(stroke);
+                if (bound && !emergency)
+                {
+                    var item = new QueuedInput(mouse, stroke);
+                    if (!queue!.Writer.TryWrite(item))
+                    {
+                        Pass(ctx, d, ref stroke); throw new IOException("Input dispatch queue overflowed; routing disabled.");
+                    }
+                    // Bound event is intentionally suppressed only after it is safely queued.
+                }
+                else Pass(ctx, d, ref stroke);
+                if (emergency) break;
+            }
+        }
+        catch (Exception ex) { if (ex is not OperationCanceledException) error = ex.Message; }
+        finally
+        {
+            try { if (ctx != IntPtr.Zero && kp is not null && mp is not null) { Native.SetFilter(ctx, kp, 0); Native.SetFilter(ctx, mp, 0); } }
+            catch (Exception ex) { error ??= ex.Message; }
+            try { if (ctx != IntPtr.Zero) Native.DestroyContext(ctx); } catch (Exception ex) { error ??= ex.Message; }
+            GC.KeepAlive(kp); GC.KeepAlive(mp);
+            queue?.Writer.TryComplete();
+            lock (gate) { if (error is not null) lastError = error; stop?.Dispose(); stop = null; captureThread = null; }
+            RaiseStopped();
+        }
+    }
+
+    private async Task DispatchLoopAsync(Channel<QueuedInput>? ch, Func<(int Width, int Height, double Scale)>? getViewport, Func<string, object, Task>? send, CancellationToken ct)
+    {
+        if (ch is null || getViewport is null || send is null) return;
+        try
+        {
+            await foreach (var item in ch.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                var vp = getViewport(); if (vp.Width <= 0 || vp.Height <= 0 || vp.Scale <= 0) continue;
+                if (item.Mouse) await DispatchMouse(item.Stroke, vp, send).ConfigureAwait(false);
+                else await DispatchKey(item.Stroke, send).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { lock (gate) lastError ??= ex.Message; Stop(); }
+    }
+
+    private async Task DispatchMouse(Stroke s, (int Width, int Height, double Scale) vp, Func<string, object, Task> send)
+    {
+        int dx = (int)Math.Round(s.X * sensitivity), dy = (int)Math.Round(s.Y * sensitivity);
+        pointerX = Math.Clamp(pointerX + dx, 0, Math.Max(0, (long)Math.Ceiling(vp.Width / vp.Scale) - 1));
+        pointerY = Math.Clamp(pointerY + dy, 0, Math.Max(0, (long)Math.Ceiling(vp.Height / vp.Scale) - 1));
+        double x = pointerX, y = pointerY;
+        if (s.State == 0) { await send("Input.dispatchMouseEvent", new { type = "mouseMoved", x, y, buttons = mouseButtons, modifiers = Modifiers }).ConfigureAwait(false); return; }
+        if ((s.State & MouseWheel) != 0 || (s.State & MouseHWheel) != 0)
+        {
+            int delta = unchecked((short)(s.Rolling & 0xffff));
+            await send("Input.dispatchMouseEvent", new { type = "mouseWheel", x, y, deltaX = (s.State & MouseHWheel) != 0 ? delta : 0, deltaY = (s.State & MouseWheel) != 0 ? delta : 0, modifiers = Modifiers }).ConfigureAwait(false); return;
+        }
+        await SendButton(s.State, MouseLeftDown, MouseLeftUp, 1, "left", x, y, send).ConfigureAwait(false);
+        await SendButton(s.State, MouseRightDown, MouseRightUp, 2, "right", x, y, send).ConfigureAwait(false);
+        await SendButton(s.State, MouseMiddleDown, MouseMiddleUp, 4, "middle", x, y, send).ConfigureAwait(false);
+        await SendButton(s.State, MouseButton4Down, MouseButton4Up, 8, "back", x, y, send).ConfigureAwait(false);
+        await SendButton(s.State, MouseButton5Down, MouseButton5Up, 16, "forward", x, y, send).ConfigureAwait(false);
+    }
+
+    private async Task SendButton(ushort state, ushort downMask, ushort upMask, int buttonBit, string button, double x, double y, Func<string, object, Task> send)
+    {
+        if ((state & downMask) != 0) mouseButtons |= buttonBit;
+        bool down = (state & downMask) != 0;
+        if ((state & upMask) != 0) mouseButtons &= ~buttonBit;
+        if ((state & (downMask | upMask)) != 0)
+            await send("Input.dispatchMouseEvent", new { type = down ? "mousePressed" : "mouseReleased", x, y, button, buttons = mouseButtons, clickCount = 1, modifiers = Modifiers }).ConfigureAwait(false);
+    }
+
+    private async Task DispatchKey(Stroke s, Func<string, object, Task> send)
+    {
+        bool up = (s.KeyState & KeyUp) != 0;
+        var state = new byte[256]; Native.GetKeyboardState(state);
+        var layout = Native.GetKeyboardLayout(0);
+        uint vk = Native.MapVirtualKeyEx(s.KeyCode, 3, layout);
+        var chars = new StringBuilder(8);
+        int count = Native.ToUnicodeEx(vk, s.KeyCode, state, chars, chars.Capacity, 0, layout);
+        string text = count > 0 ? chars.ToString(0, count) : "";
+        string code = CodeFromScan(s.KeyCode, (s.KeyState & KeyE0) != 0);
+        var data = new Dictionary<string, object?> { ["type"] = up ? "keyUp" : "keyDown", ["key"] = text.Length > 0 ? text : VirtualKeyName(vk), ["code"] = code, ["windowsVirtualKeyCode"] = vk, ["nativeVirtualKeyCode"] = s.KeyCode, ["modifiers"] = Modifiers };
+        if (!string.IsNullOrEmpty(text) && !up) { data["text"] = text; data["unmodifiedText"] = text; }
+        await send("Input.dispatchKeyEvent", data).ConfigureAwait(false);
+    }
+
+    private int modifiers;
+    private int Modifiers
+    {
+        get
+        {
+            int bits = Volatile.Read(ref modifiers);
+            return ((bits & 48) != 0 ? 1 : 0) | ((bits & 3) != 0 ? 2 : 0) | ((bits & 12) != 0 ? 8 : 0);
+        }
+    }
+    private bool UpdateEmergency(Stroke s)
+    {
+        bool down = (s.KeyState & KeyUp) == 0, ext = (s.KeyState & KeyE0) != 0;
+        int bit = s.KeyCode switch { 0x1d => ext ? 2 : 1, 0x2a => 4, 0x36 => 8, 0x38 => ext ? 16 : 32, _ => 0 };
+        if (bit != 0) { if (down) Interlocked.Or(ref modifiers, bit); else Interlocked.And(ref modifiers, ~bit); }
+        return down && s.KeyCode == 0x58 && (Modifiers & 3) != 0 && (Modifiers & 12) != 0 && (Modifiers & 48) != 0;
+    }
+    private static string VirtualKeyName(uint vk) => vk switch { 0x0D => "Enter", 0x20 => " ", 0x08 => "Backspace", 0x09 => "Tab", 0x1B => "Escape", 0x25 => "ArrowLeft", 0x26 => "ArrowUp", 0x27 => "ArrowRight", 0x28 => "ArrowDown", _ => ((char)vk).ToString() };
+    private static string CodeFromScan(ushort scan, bool extended) => scan switch
+    {
+        0x1C => extended ? "NumpadEnter" : "Enter", 0x01 => "Escape", 0x0E => "Backspace", 0x0F => "Tab", 0x39 => "Space",
+        0x2A => "ShiftLeft", 0x36 => "ShiftRight", 0x1D => extended ? "ControlRight" : "ControlLeft", 0x38 => extended ? "AltRight" : "AltLeft",
+        >= 0x3B and <= 0x44 => "F" + (scan - 0x3A), 0x57 => "F11", 0x58 => "F12",
+        _ => "Key" + ((char)('A' + Math.Clamp((int)scan - 0x1e, 0, 25)))
+    };
+    private static int MouseButtons(ushort state) => ((state & MouseLeftDown) != 0 ? 1 : 0) | ((state & MouseRightDown) != 0 ? 2 : 0) | ((state & MouseMiddleDown) != 0 ? 4 : 0) | ((state & MouseButton4Down) != 0 ? 8 : 0) | ((state & MouseButton5Down) != 0 ? 16 : 0);
+    private static void Pass(IntPtr ctx, int d) { var s = default(Stroke); if (Native.Receive(ctx, d, ref s, 1) > 0) Pass(ctx, d, ref s); }
+    private static void Pass(IntPtr ctx, int d, ref Stroke s) { if (Native.Send(ctx, d, ref s, 1) <= 0) throw new IOException("Input pass-through failed."); }
+    private static string ReadHardwareId(IntPtr ctx, int d)
+    {
+        var bytes = new byte[2048]; uint n = Native.GetHardwareId(ctx, d, bytes, (uint)bytes.Length); int safe = Math.Min((int)n, bytes.Length) & ~1;
+        return safe <= 0 ? "" : Encoding.Unicode.GetString(bytes, 0, safe).Split('\0', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+    }
+    private void RaiseStopped() { if (Interlocked.Exchange(ref stoppedRaised, 1) == 0) try { Stopped?.Invoke(); } catch { } }
+    private sealed record QueuedInput(bool Mouse, Stroke Stroke);
+
+    [StructLayout(LayoutKind.Explicit, Size = 20)] private struct Stroke
+    {
+        [FieldOffset(0)] public ushort KeyCode; [FieldOffset(2)] public ushort KeyState;
+        [FieldOffset(0)] public ushort State; [FieldOffset(2)] public ushort Flags; [FieldOffset(4)] public int Rolling;
+        [FieldOffset(8)] public int X; [FieldOffset(12)] public int Y; [FieldOffset(16)] public uint Information;
+    }
+    private static class Native
+    {
+        private const string Dll = "interception.dll";
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int Predicate(int device);
+        [DllImport(Dll, EntryPoint = "interception_create_context", CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr CreateContext();
+        [DllImport(Dll, EntryPoint = "interception_destroy_context", CallingConvention = CallingConvention.Cdecl)] internal static extern void DestroyContext(IntPtr c);
+        [DllImport(Dll, EntryPoint = "interception_is_keyboard", CallingConvention = CallingConvention.Cdecl)] internal static extern int IsKeyboard(int d);
+        [DllImport(Dll, EntryPoint = "interception_is_mouse", CallingConvention = CallingConvention.Cdecl)] internal static extern int IsMouse(int d);
+        [DllImport(Dll, EntryPoint = "interception_set_filter", CallingConvention = CallingConvention.Cdecl)] internal static extern void SetFilter(IntPtr c, Predicate p, ushort f);
+        [DllImport(Dll, EntryPoint = "interception_wait_with_timeout", CallingConvention = CallingConvention.Cdecl)] internal static extern int WaitWithTimeout(IntPtr c, uint ms);
+        [DllImport(Dll, EntryPoint = "interception_receive", CallingConvention = CallingConvention.Cdecl)] internal static extern int Receive(IntPtr c, int d, ref Stroke s, uint n);
+        [DllImport(Dll, EntryPoint = "interception_send", CallingConvention = CallingConvention.Cdecl)] internal static extern int Send(IntPtr c, int d, ref Stroke s, uint n);
+        [DllImport(Dll, EntryPoint = "interception_get_hardware_id", CallingConvention = CallingConvention.Cdecl)] internal static extern uint GetHardwareId(IntPtr c, int d, [Out] byte[] b, uint size);
+        [DllImport("user32.dll")] internal static extern bool GetKeyboardState(byte[] state);
+        [DllImport("user32.dll")] internal static extern IntPtr GetKeyboardLayout(uint id);
+        [DllImport("user32.dll")] internal static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder text, int size, uint flags, IntPtr layout);
+        [DllImport("user32.dll")] internal static extern uint MapVirtualKeyEx(uint code, uint mapType, IntPtr layout);
+    }
+}
