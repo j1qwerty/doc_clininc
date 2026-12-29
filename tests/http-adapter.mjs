@@ -5,10 +5,10 @@ import {resolve} from 'node:path';
 
 const port=Number(process.env.PORT||19080),data=resolve(process.env.CLINIC_DATA||'data');
 const worker=spawn(process.execPath,['server.mjs',data],{stdio:['pipe','pipe','inherit']});
-const pending=new Map(),seats=new Map();let nextId=0,buffer='';
+const pending=new Map(),seats=new Map(),clients=new Set();let nextId=0,buffer='';
 createInterface({input:worker.stdout,crlfDelay:Infinity}).on('line',line=>{
  let message;try{message=JSON.parse(line)}catch{return}
- if(message.event)return;
+ if(message.event){if(message.event==='change'||message.event==='view')for(const client of clients)client.write(`event: ${message.event}\ndata: {}\n\n`);return}
  const done=pending.get(message.id);if(!done)return;pending.delete(message.id);done(message);
 });
 worker.once('exit',code=>{for(const done of pending.values())done({status:500,body:{error:`Worker exited (${code})`}});pending.clear()});
@@ -19,6 +19,12 @@ const server=createServer(async(req,res)=>{
   let body={};if(!['GET','HEAD'].includes(req.method||'GET')){for await(const chunk of req)buffer+=chunk;try{body=JSON.parse(buffer||'{}')}finally{buffer=''}}
   const token=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('clinic='))?.slice(7)||'';
   const seat=token?seats.get(token):(url.pathname==='/api/setup'&&req.method==='POST'?'doctor':body.role);
+  if(url.pathname==='/api/events'&&req.method==='GET'){
+   const auth=await call({method:'GET',path:'/api/me',body:{},token,seat});
+   if(auth.status!==200){res.writeHead(401,{'Content-Type':'text/plain'}).end();return}
+   res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive'});res.write(': connected\n\nevent: change\ndata: {}\n\n');clients.add(res);
+   req.on('close',()=>clients.delete(res));return;
+  }
   const result=await call({method:req.method,path:url.pathname+url.search,body,token,seat});
   const headers={'Content-Type':result.contentType||'application/json; charset=utf-8','Cache-Control':'no-store'};
   if(result.token!==undefined){if(result.token)seats.set(result.token,seat);else seats.delete(token);headers['Set-Cookie']=`clinic=${result.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${result.token?43200:0}`}

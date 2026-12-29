@@ -94,6 +94,7 @@ public sealed class ClinicWorker : IDisposable
             {
                 response.ContentType = "text/event-stream";
                 await response.WriteAsync(": connected\n\n",ctx.RequestAborted);
+                await response.WriteAsync("event: change\ndata: {}\n\n",ctx.RequestAborted);
                 await foreach (var signal in stream.Reader.ReadAllAsync(ctx.RequestAborted))
                     await response.WriteAsync($"event: {signal}\ndata: {{}}\n\n",ctx.RequestAborted);
             }
