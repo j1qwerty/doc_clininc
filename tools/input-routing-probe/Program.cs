@@ -18,15 +18,17 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        var seconds = ParseSeconds(args);
-        if (seconds is null)
+        var options = ParseOptions(args);
+        if (options is null)
         {
-            Console.Error.WriteLine("Usage: InputRoutingProbe [--seconds 1..300]");
+            Console.Error.WriteLine("Usage: InputRoutingProbe [--seconds 1..300] [--suppress-device 1..20]");
             return 2;
         }
 
-        Console.WriteLine("Input pass-through probe. No device is redirected or suppressed.");
-        Console.WriteLine($"Automatically exits after {seconds} seconds.");
+        Console.WriteLine(options.SuppressDevice is null
+            ? "Input pass-through probe. No device is redirected or suppressed."
+            : $"Selective capture probe. Device slot {options.SuppressDevice} is temporarily suppressed; all other devices pass through.");
+        Console.WriteLine($"Automatically exits after {options.Seconds} seconds.");
         Console.WriteLine("Emergency exit: Ctrl+Alt+Shift+F12. Keep this console visible.");
         Console.WriteLine("If input stops responding, wait for the short timeout to close this probe.");
 
@@ -55,9 +57,10 @@ internal static class Program
         Native.Predicate keyboardPredicate = device => Native.IsKeyboard(device);
         Native.Predicate mousePredicate = device => Native.IsMouse(device);
         var watch = Stopwatch.StartNew();
-        var deadline = TimeSpan.FromSeconds(seconds.Value);
+        var deadline = TimeSpan.FromSeconds(options.Seconds);
         var keyboardCount = 0L;
         var mouseCount = 0L;
+        var suppressedCount = 0L;
         var lastReport = TimeSpan.Zero;
         var discoveredDevices = new HashSet<int>();
         var leftCtrl = false;
@@ -105,8 +108,12 @@ internal static class Program
                     mouseCount++;
                 }
 
-                // Pass the exact native stroke through before honoring the stop chord.
-                if (Native.Send(context, device, ref stroke, 1) <= 0)
+                // The short targeted check can suppress one selected device; other strokes pass unchanged.
+                if (options.SuppressDevice == device)
+                {
+                    suppressedCount++;
+                }
+                else if (Native.Send(context, device, ref stroke, 1) <= 0)
                 {
                     sendFailure = true;
                     stopReason = "pass-through send failed";
@@ -128,7 +135,7 @@ internal static class Program
 
                 if (watch.Elapsed - lastReport >= TimeSpan.FromSeconds(5))
                 {
-                    Console.WriteLine($"Passed through: {keyboardCount} keyboard strokes, {mouseCount} mouse strokes.");
+                    Console.WriteLine($"Passed through: {keyboardCount} keyboard and {mouseCount} mouse strokes; suppressed: {suppressedCount}.");
                     lastReport = watch.Elapsed;
                 }
             }
@@ -153,19 +160,31 @@ internal static class Program
             }
         }
 
-        Console.WriteLine($"Stopped ({stopReason}). Passed through {keyboardCount} keyboard and {mouseCount} mouse strokes.");
+        Console.WriteLine($"Stopped ({stopReason}). Passed through {keyboardCount} keyboard and {mouseCount} mouse strokes; suppressed {suppressedCount}.");
         return sendFailure ? 5 : 0;
     }
 
-    private static int? ParseSeconds(string[] args)
+    private static ProbeOptions? ParseOptions(string[] args)
     {
         if (args.Length == 0)
-            return 60;
+            return new ProbeOptions(60, null);
 
-        if (args.Length == 2 && args[0] == "--seconds" && int.TryParse(args[1], out var value) && value is >= 1 and <= 300)
-            return value;
+        var seconds = 60;
+        int? suppressDevice = null;
+        for (var index = 0; index < args.Length; index += 2)
+        {
+            if (index + 1 >= args.Length)
+                return null;
 
-        return null;
+            if (args[index] == "--seconds" && int.TryParse(args[index + 1], out var value) && value is >= 1 and <= 300)
+                seconds = value;
+            else if (args[index] == "--suppress-device" && int.TryParse(args[index + 1], out var device) && device is >= 1 and <= 20)
+                suppressDevice = device;
+            else
+                return null;
+        }
+
+        return new ProbeOptions(seconds, suppressDevice);
     }
 
     private static void UpdateModifiers(
@@ -207,13 +226,17 @@ internal static class Program
             if (safeCount <= 0)
                 return "(hardware ID unavailable)";
 
-            return Encoding.Unicode.GetString(buffer, 0, safeCount).TrimEnd('\0');
+            return Encoding.Unicode.GetString(buffer, 0, safeCount)
+                .Split('\0', StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault() ?? "(hardware ID unavailable)";
         }
         catch
         {
             return "(hardware ID unavailable)";
         }
     }
+
+    private sealed record ProbeOptions(int Seconds, int? SuppressDevice);
 
     [StructLayout(LayoutKind.Explicit, Size = 20)]
     private struct Stroke

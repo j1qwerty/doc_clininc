@@ -1,8 +1,10 @@
 # Desktop proof of concept status
 
-The `exe` branch currently contains the existing app checkpoint and a Windows desktop architecture plan. A .NET host, WebView2 seats, loopback API, monitor management and native input routing have not yet been implemented or verified. The development PC is Windows 11 Home Single Language, version 25H2, build 26200.10251 (x64). The Interception driver has not yet been installed or tested on this PC.
+The `exe` branch currently contains the existing app checkpoint and a Windows desktop architecture plan. A .NET host, WebView2 seats, loopback API, monitor management and WebView input dispatch have not yet been implemented. The development PC is Windows 11 Home Single Language, version 25H2, build 26200.10251 (x64).
 
-An isolated x64 .NET 10 pass-through probe is now available at `tools/input-routing-probe/`. It builds successfully with zero warnings/errors. A safe no-driver run exits with “interception.dll is not beside the probe executable”; therefore this is only a built harness, not a driver or input test result. Windows currently enumerates two pointing devices (ELAN touchpad and a USB HID mouse); confirm their Interception hardware IDs after the driver is installed and tested.
+An isolated x64 .NET 10 probe is available at `tools/input-routing-probe/`. It builds with zero warnings/errors. On the installed Interception filters, the one-minute pass-through run delivered 1,414 mouse strokes and 44 keyboard strokes without a send/receive error. It reported the USB mouse as device slot 12 and the built-in keyboard as slot 3. A 15-second selective-capture run suppressed 416 strokes from USB mouse slot 12; the user confirmed the USB mouse stopped moving the pointer while the touchpad continued moving it. Interception did not report the ELAN touchpad as a device. This supports routing the external mouse while leaving the touchpad to normal Windows input.
+
+The official installer and user-mode DLL report Authenticode `NotSigned`; the installed `keyboard.sys` and `mouse.sys` report `Valid`. The driver install and first input tests were on this Windows 11 build only. No WebView/CDP redirection, separate assistant keyboard, Windows 10 compatibility or deployment licensing has been tested or established.
 
 No Windows hardware acceptance or deployment result is claimed by this document. The earlier Node app's automated results do not establish desktop host behavior.
 

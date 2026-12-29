@@ -18,4 +18,12 @@ For an actual run, obtain a reviewed x64 `interception.dll` from a licensed offi
 4. Stop early with `Ctrl+Alt+Shift+F12`. The probe passes that stroke through, clears its filters and destroys its context in `finally`.
 5. Confirm the console reports normal stop and repeat only after reviewing the first result.
 
-The timeout bounds normal waiting; it is not a guarantee against a kernel-driver defect or OS hang. Do not run the probe until the driver package, signature, license and recovery steps have been reviewed. It uses one physical display and therefore needs no virtual display or phone. This is a feasibility check, not evidence of safe multi-seat routing or Windows 10 compatibility.
+After pass-through succeeds, a short selective-capture check can verify one device is isolated from normal Windows input while other devices still work. Use the mouse slot printed by the probe (the USB mouse was slot 12 on this test PC):
+
+```powershell
+dotnet run --project .\tools\input-routing-probe\InputRoutingProbe.csproj -c Release -- --seconds 15 --suppress-device 12
+```
+
+During this 15-second check, the selected USB mouse intentionally will not move or click in Windows. The laptop touchpad and built-in keyboard should remain usable; the emergency chord and timeout end the test. Do not use this mode unless the displayed slot matches the intended USB mouse. The probe does not dispatch events into a WebView.
+
+The timeout bounds normal waiting; it is not a guarantee against a kernel-driver defect or OS hang. It uses one physical display and therefore needs no virtual display or phone. The current test PC exposed its USB mouse and built-in keyboard through Interception; its ELAN touchpad remained outside Interception and continued to work normally. This is a feasibility check, not evidence of WebView routing or Windows 10 compatibility.
