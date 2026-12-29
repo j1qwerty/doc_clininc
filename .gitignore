@@ -1,6 +1,8 @@
 node_modules/
 **/bin/
 **/obj/
+artifacts/
+interception.dll
 data/
 *.sqlite*
 .env

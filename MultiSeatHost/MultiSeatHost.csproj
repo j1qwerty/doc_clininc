@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.6.0</Version>
+    <Product>Doc Clinic</Product>
+    <NodeExe Condition="'$(NodeExe)' == ''">$(NODE_HOME)\node.exe</NodeExe>
+    <InterceptionDllPath Condition="'$(InterceptionDllPath)' == ''">$(MSBuildProjectDirectory)\interception.dll</InterceptionDllPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <Content Include="../public/**/*" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../server.mjs;../patients.mjs;../inventory.mjs;../stage4.mjs;../stage5.mjs;../billing-core.mjs" Link="clinic/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(NodeExe)" Link="clinic/node.exe" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$([System.IO.Path]::GetDirectoryName('$(NodeExe)'))\LICENSE" Link="clinic/NODE-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(InterceptionDllPath)" Condition="Exists('$(InterceptionDllPath)')" Link="interception.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
