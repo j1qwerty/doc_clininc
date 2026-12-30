@@ -173,11 +173,12 @@ public sealed partial class TrayManager
             }
 
             const patientDefs = [
-              {name:'Demo Aarav Sharma',dob:'1991-04-12',phone:'00000-10001',notes:'Synthetic test patient (no real data)'},
-              {name:'Demo Meera Patel',dob:'1985-09-23',phone:'00000-10002',notes:'Synthetic test patient · seasonal allergy'},
-              {name:'Demo Rohan Verma',dob:'2018-02-15',phone:'00000-10003',notes:'Synthetic paediatric test patient'},
-              {name:'Demo Kavita Nair',dob:'1972-11-08',phone:'00000-10004',notes:'Synthetic follow-up test patient'},
-              {name:'Demo Kabir Joshi',dob:'2001-07-30',phone:'00000-10005',notes:'Synthetic test patient'}
+              {name:'Demo Aarav Sharma',age:35,dob:'1991-04-12',phone:'00000-10001',address:'MG Road, Pune',notes:'Synthetic test patient (no real data)'},
+              {name:'Demo Aarav Singh',age:29,dob:'1997-08-19',phone:'00000-10006',address:'FC Road, Pune',notes:'Synthetic same-first-name test patient'},
+              {name:'Demo Meera Patel',age:41,dob:'1985-09-23',phone:'00000-10002',address:'Park Street, Mumbai',notes:'Synthetic test patient · seasonal allergy'},
+              {name:'Demo Rohan Verma',age:8,dob:'2018-02-15',phone:'00000-10003',address:'Hill View, Nashik',notes:'Synthetic paediatric test patient'},
+              {name:'Demo Kavita Nair',age:54,dob:'1972-11-08',phone:'00000-10004',address:'Lake Road, Kochi',notes:'Synthetic follow-up test patient'},
+              {name:'Demo Kabir Joshi',age:25,dob:'2001-07-30',phone:'00000-10005',address:'Station Road, Surat',notes:'Synthetic test patient'}
             ];
             const seededPatients = [];
             for (const p of patientDefs) {
