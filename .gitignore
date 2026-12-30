@@ -2,6 +2,7 @@ node_modules/
 **/bin/
 **/obj/
 artifacts/
+packaging/out/
 interception.dll
 data/
 *.sqlite*

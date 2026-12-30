@@ -1,14 +1,24 @@
 # Desktop proof of concept status
 
-The `exe` branch currently contains the existing app checkpoint and a Windows desktop architecture plan. A .NET host, WebView2 seats, loopback API, monitor management and WebView input dispatch have not yet been implemented. The development PC is Windows 11 Home Single Language, version 25H2, build 26200.10251 (x64).
+The `exe` branch now builds the Windows desktop host. Development system — Windows 11 Home Single Language 25H2, build 26200.10251 x64, .NET SDK 10.0.302, WebView2 Runtime 159.0.4402.78. The self-contained publish includes a private Node 22.23.2 worker.
 
-An isolated x64 .NET 10 probe is available at `tools/input-routing-probe/`. It builds with zero warnings/errors. On the installed Interception filters, the one-minute pass-through run delivered 1,414 mouse strokes and 44 keyboard strokes without a send/receive error. It reported the USB mouse as device slot 12 and the built-in keyboard as slot 3. A 15-second selective-capture run suppressed 416 strokes from USB mouse slot 12; the user confirmed the USB mouse stopped moving the pointer while the touchpad continued moving it. Interception did not report the ELAN touchpad as a device. This supports routing the external mouse while leaving the touchpad to normal Windows input.
+## Desktop checks
 
-The official installer and user-mode DLL report Authenticode `NotSigned`; the installed `keyboard.sys` and `mouse.sys` report `Valid`. The driver install and first input tests were on this Windows 11 build only. No WebView/CDP redirection, separate assistant keyboard, Windows 10 compatibility or deployment licensing has been tested or established.
+- The release build succeeded. An isolated copy with synthetic accounts opened separate Doctor and Assistant WebView2 windows on the laptop screen. The doctor wizard and assistant queue loaded. Startup reported a working Interception context.
+- The listener was observed at `127.0.0.1:5055`. A request from outside the host returned 403. A second launch exited with code 0 while the original listener remained active.
+- All 14 clinic tests passed using the isolated worker adapter. These cover roles, prescription changes, packing, inventory, patients, billing, protected documents, appointments, reports and recovery.
+- All 27 [synthetic routing checks](../tools/routing-tests/README.md) passed. They exercise the per-device emergency chord, independent modifiers, text, pointer bounds, buttons, scroll, cancellation and motion coalescing across button transitions.
+- With no driver DLL in the isolated test build, both windows loaded in shared input mode. A synthetic WebView2 mouse press and release produced a click in the assistant target.
 
-No Windows hardware acceptance or deployment result is claimed by this document. The earlier Node app's automated results do not establish desktop host behavior.
+## Physical input evidence
 
-## Evidence required for a desktop proof of concept
+An isolated x64 .NET 10 probe is available at `tools/input-routing-probe/`. It builds with zero warnings/errors. On the installed Interception filters, the one-minute pass-through run delivered 1,414 mouse strokes and 44 keyboard strokes without a send/receive error. It reported the USB mouse as device slot 12 and the built-in keyboard as slot 3. A 15-second selective-capture run suppressed 416 strokes from USB mouse slot 12; the user confirmed the USB mouse stopped moving the pointer while the touchpad continued moving it. No separate touchpad event was observed during that probe. Later passive enumeration returned the ELAN device in slot 11 and, after reconnection, the USB mouse in slot 12 with a different hardware ID. The router uses the identifier and rechecks the device during use. Slot numbers can change.
+
+The official installer and user-mode DLL report Authenticode `NotSigned`; the installed `keyboard.sys` and `mouse.sys` report `Valid`. The driver install and first input tests were on this Windows 11 build only. A separate assistant keyboard, Windows 10 compatibility and deployment licensing remain open.
+
+The first physical desktop trials detected the correct device but timed out with sluggish movement. After moving the cursor to a native click-through overlay and coalescing motion, the USB mouse produced a trusted press, release and click inside the assistant target. The host accepted the click, released routing and exited the trial. The user confirmed the movement was smooth enough. This result covers the assistant target on one laptop display. The next physical session should cover a second monitor, a separate keyboard and simultaneous work in both seats.
+
+## Repeatable acceptance protocol
 
 1. Record Windows edition/build, .NET SDK/runtime, WebView2 runtime and publish configuration.
 2. Verify single-instance launch and orderly exit, including failure during partial startup.

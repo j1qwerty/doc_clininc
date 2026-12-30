@@ -3,94 +3,485 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
-using System.Runtime.InteropServices;
 
 internal static class Installer
 {
-    const string DriverHash = "E137863A79DA797F08E7A137280FF2A123809044A888FD75CE9C973198915ABE";
-    static string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "MultiSeatHost");
-    static string Log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSeatHost", "logs", "driver-setup.log");
-    static Form form; static Label status; static ProgressBar bar;
-    static bool setupStarted;
+    private const string DriverInstallerHash = "E137863A79DA797F08E7A137280FF2A123809044A888FD75CE9C973198915ABE";
+    private const string DriverDllHash = "AB88164C11B1B48488772D4C3BFAA4509D5B0AE9DBC5A691DC4F96F0260443C8";
+    private const string KeyboardDriverHash = "2CB5EC142CFAC879BCE4A2F9549258DB972AEBBD24F4551B6B748B464EB7DBA9";
+    private const string MouseDriverHash = "0F12D47D01864CA5E1EB663A52B3D2C060521E57B68FF99D70E7F01506E400F9";
+    private const string PayloadResourceName = "MultiSeatHost.Payload.zip";
 
-    [STAThread] static int Main(string[] args)
+    private static readonly string ProgramsDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+    private static readonly string InstallDirectory = Path.Combine(ProgramsDirectory, "MultiSeatHost");
+    private static readonly string LogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiSeatHost", "logs", "driver-setup.log");
+
+    private static Form window;
+    private static Label statusLabel;
+    private static Label warningLabel;
+    private static ProgressBar progressBar;
+    private static bool setupStarted;
+    private static bool privateDriverBuild;
+
+    [STAThread]
+    private static int Main(string[] args)
     {
-        try {
-            if (args.Length == 1 && args[0] == "--verify-only") { VerifyPayload(); Console.WriteLine("Embedded payload verified."); return 0; }
-            Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
-            BuildWindow();
-            Install();
+        try
+        {
+            if (args.Length == 1 && args[0] == "--verify-only")
+            {
+                VerifyPayload();
+                Console.WriteLine("Embedded payload verified.");
+                return 0;
+            }
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            CreateWindow();
+            InstallApplication();
             return 0;
-        } catch (Exception ex) {
-            if (setupStarted) WriteLog("Setup failed: " + ex.GetType().Name);
-            if (form != null) MessageBox.Show(form, "MultiSeatHost setup could not finish. See the local log: " + Log, "MultiSeatHost setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            else Console.Error.WriteLine(ex.Message);
+        }
+        catch (Exception exception)
+        {
+            if (setupStarted)
+                WriteLog("Setup failed: " + exception.GetType().Name);
+
+            string message = DescribeError(exception);
+            if (window != null)
+                MessageBox.Show(window, message, "MultiSeatHost setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else
+                Console.Error.WriteLine(message);
             return 1;
         }
     }
-    static void BuildWindow() {
-        form = new Form { Text = "MultiSeatHost setup", Width = 440, Height = 150, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen };
-        status = new Label { Left = 18, Top = 18, Width = 390, Height = 36, Text = "Preparing your per-user installation…" };
-        bar = new ProgressBar { Left = 18, Top = 68, Width = 390, Height = 20, Minimum = 0, Maximum = 100, Style = ProgressBarStyle.Continuous };
-        form.Controls.Add(status); form.Controls.Add(bar); form.Show(); Application.DoEvents();
+
+    private static string DescribeError(Exception exception)
+    {
+        if (exception is InvalidOperationException && exception.Message.Contains("already running"))
+            return exception.Message + "\r\n\r\nClose the app from its tray menu, then run this installer again.";
+        if (exception is UnauthorizedAccessException)
+            return "Setup could not update the per-user app folder. Close MultiSeatHost and any file windows open inside its folder, then try again. Your existing installation was preserved.\r\n\r\n" + exception.Message;
+        return "Setup could not finish. " + exception.Message + "\r\n\r\nSee the local setup log: " + LogPath;
     }
-    static void Step(string text, int value) { status.Text = text; bar.Value = Math.Max(0, Math.Min(100, value)); Application.DoEvents(); }
-    static Stream Payload() { Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("MultiSeatHost.Payload.zip"); if (s == null) throw new InvalidDataException("Embedded payload is missing."); return s; }
-    static void VerifyPayload() {
-        using (Stream s = Payload()) using (ZipArchive z = new ZipArchive(s, ZipArchiveMode.Read)) {
-            bool app = false; foreach (ZipArchiveEntry e in z.Entries) { if (e.FullName == "MultiSeatHost.exe") app = true; using (Stream item = e.Open()) { byte[] b = new byte[65536]; while (item.Read(b, 0, b.Length) > 0) { } } }
-            if (!app) throw new InvalidDataException("Payload does not contain MultiSeatHost.exe.");
+
+    private static void CreateWindow()
+    {
+        window = new Form
+        {
+            Text = "MultiSeatHost setup",
+            Width = 480,
+            Height = 205,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterScreen
+        };
+        statusLabel = new Label { Left = 18, Top = 18, Width = 425, Height = 38, Text = "Preparing your per-user installation…" };
+        warningLabel = new Label { Left = 18, Top = 59, Width = 425, Height = 30, ForeColor = System.Drawing.Color.DarkRed, Visible = false };
+        progressBar = new ProgressBar { Left = 18, Top = 103, Width = 425, Height = 20, Minimum = 0, Maximum = 100, Style = ProgressBarStyle.Continuous };
+        window.Controls.Add(statusLabel);
+        window.Controls.Add(warningLabel);
+        window.Controls.Add(progressBar);
+        window.Show();
+        Application.DoEvents();
+    }
+
+    private static void ShowStage(string text, int percent)
+    {
+        statusLabel.Text = text;
+        progressBar.Value = Math.Max(0, Math.Min(100, percent));
+        Application.DoEvents();
+    }
+
+    private static Stream OpenPayload()
+    {
+        Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(PayloadResourceName);
+        if (stream == null)
+            throw new InvalidDataException("The embedded application package is missing.");
+        return stream;
+    }
+
+    private static void VerifyPayload()
+    {
+        bool containsApp = false;
+        bool containsDriverInstaller = false;
+        bool containsDriverDll = false;
+        bool containsPrivateMarker = false;
+        string[] requiredFiles =
+        {
+            "clinic/node.exe", "clinic/server.mjs", "clinic/patients.mjs", "clinic/inventory.mjs",
+            "clinic/stage4.mjs", "clinic/stage5.mjs", "clinic/billing-core.mjs", "wwwroot/index.html"
+        };
+        System.Collections.Generic.HashSet<string> entries = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        using (Stream stream = OpenPayload())
+        using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
+        {
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                entries.Add(entry.FullName.Replace('\\', '/'));
+                if (entry.FullName == "MultiSeatHost.exe") containsApp = true;
+                if (entry.FullName == "Support/Interception/install-interception.exe") containsDriverInstaller = true;
+                if (entry.FullName == "interception.dll") containsDriverDll = true;
+                if (entry.FullName == "LOCAL-TEST-ONLY.txt") containsPrivateMarker = true;
+                using (Stream file = entry.Open())
+                {
+                    byte[] buffer = new byte[65536];
+                    while (file.Read(buffer, 0, buffer.Length) > 0) { }
+                }
+            }
+        }
+
+        if (!containsApp)
+            throw new InvalidDataException("The package does not contain MultiSeatHost.exe.");
+        foreach (string requiredFile in requiredFiles)
+            if (!entries.Contains(requiredFile))
+                throw new InvalidDataException("A required application file is missing: " + requiredFile);
+        if (containsDriverInstaller != containsDriverDll || containsDriverInstaller != containsPrivateMarker)
+            throw new InvalidDataException("The optional driver package is incomplete or missing its private-build marker.");
+        if (containsDriverInstaller)
+        {
+            using (Stream stream = OpenPayload())
+            using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
+            {
+                if (Hash(archive.GetEntry("Support/Interception/install-interception.exe")) != DriverInstallerHash ||
+                    Hash(archive.GetEntry("interception.dll")) != DriverDllHash)
+                    throw new InvalidDataException("The private Interception v1.0.1 package hashes do not match the reviewed files.");
+            }
         }
     }
-    static void Install() {
-        setupStarted = true; VerifyPayload(); Directory.CreateDirectory(Path.GetDirectoryName(Log)); WriteLog("App setup started.");
-        if (Process.GetProcessesByName("MultiSeatHost").Length > 0) throw new InvalidOperationException("Close MultiSeatHost before upgrading, then run setup again. Your current installation was not changed.");
-        string stage = Path.Combine(Path.GetTempPath(), "MultiSeatHost-setup-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(stage);
-        try {
-            Step("Extracting the verified application…", 15);
-            using (Stream s = Payload()) using (ZipArchive z = new ZipArchive(s, ZipArchiveMode.Read)) {
-                int count = Math.Max(1, z.Entries.Count), i = 0;
-                foreach (ZipArchiveEntry e in z.Entries) { string dest = Path.GetFullPath(Path.Combine(stage, e.FullName)); if (!dest.StartsWith(Path.GetFullPath(stage) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Unsafe payload path."); Directory.CreateDirectory(Path.GetDirectoryName(dest)); if (!String.IsNullOrEmpty(e.Name)) e.ExtractToFile(dest, true); i++; Step("Extracting application files…", 15 + i * 35 / count); }
-            }
-            string exe = Path.Combine(stage, "MultiSeatHost.exe"); if (!File.Exists(exe)) throw new InvalidDataException("Published application executable is missing.");
-            Step("Installing application files…", 55); Directory.CreateDirectory(Root);
-            foreach (string file in Directory.GetFiles(stage, "*", SearchOption.AllDirectories)) { string rel = file.Substring(stage.Length + 1); string to = Path.Combine(Root, rel); Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(file, to, true); }
-            WriteLog("App files copied to the per-user application folder.");
-            HandleDriver(); HandleWebView(); MakeShortcut();
-            Step("Starting MultiSeatHost…", 100); Process.Start(new ProcessStartInfo(Path.Combine(Root, "MultiSeatHost.exe")) { WorkingDirectory = Root, UseShellExecute = true });
-            WriteLog("App install completed; launched as the interactive user."); form.Close();
-        } finally { try { Directory.Delete(stage, true); } catch { } }
-    }
-    static void HandleDriver() {
-        string installer = Path.Combine(Root, "Support", "Interception", "install-interception.exe"); if (!File.Exists(installer)) return;
-        int present; bool valid = DriverState(out present); if (valid) { WriteLog("Both signed Interception driver files are present; installation skipped."); MessageBox.Show(form, "Both Interception driver files have valid signatures. Driver installation was skipped.", "Driver setup", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-        if (MessageBox.Show(form, "Optional input routing needs the Interception kernel driver. Installing it requires administrator approval and Windows may need a restart. Setup will not restart Windows. Install or repair the driver now?", "Optional driver setup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) { WriteLog("User skipped optional driver installation."); return; }
-        try {
-            if (Hash(installer) != DriverHash) throw new InvalidDataException("Reviewed Interception v1.0.1 installer hash check failed.");
-            WriteLog("User chose optional driver installation; requesting administrator approval.");
-            Process p = Process.Start(new ProcessStartInfo(installer, "/install") { Verb = "runas", UseShellExecute = true }); p.WaitForExit(); bool after = DriverState(out present);
-            if (p.ExitCode == 0 && after) { WriteLog("Driver installer returned success; both installed driver files have valid signatures. No restart performed."); MessageBox.Show(form, "Signed driver files are installed. Windows may require a restart; setup will not restart it automatically.", "Driver setup", MessageBoxButtons.OK, MessageBoxIcon.Information); }
-            else { WriteLog("Driver install did not verify (exit=" + p.ExitCode + ")."); MessageBox.Show(form, "Driver setup did not verify. The app remains usable without routing. See " + Log, "Driver setup", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-        } catch (Exception ex) { WriteLog("Driver installation canceled or failed: " + ex.GetType().Name); MessageBox.Show(form, "Administrator approval was canceled or driver setup failed. The app remains usable without routing. See " + Log, "Driver setup", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-    }
-    static bool DriverState(out int present) { string[] files = { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "drivers", "keyboard.sys"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "drivers", "mouse.sys") }; string[] hashes = { "2CB5EC142CFAC879BCE4A2F9549258DB972AEBBD24F4551B6B748B464EB7DBA9", "0F12D47D01864CA5E1EB663A52B3D2C060521E57B68FF99D70E7F01506E400F9" }; present = 0; int valid = 0; for (int i = 0; i < files.Length; i++) if (File.Exists(files[i])) { present++; if (WinVerifyTrust(files[i]) && Hash(files[i]) == hashes[i]) valid++; } return present == 2 && valid == 2; }
-    static void HandleWebView() {
-        if (RuntimeInstalled()) return; string runtime = Path.Combine(Root, "WebView2RuntimeInstallerX64.exe");
-        if (!File.Exists(runtime)) { WriteLog("WebView2 Runtime missing and no offline runtime package was bundled."); MessageBox.Show(form, "WebView2 Runtime is not installed and was not included. The app is installed, but WebView screens may not open until WebView2 Runtime is installed.", "WebView2 Runtime missing", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-        if (!WinVerifyTrust(runtime)) throw new InvalidDataException("Bundled WebView2 Runtime installer signature is invalid.");
-        WriteLog("Launching verified Microsoft-signed WebView2 Evergreen installer."); Process p = Process.Start(new ProcessStartInfo(runtime, "/silent /install") { UseShellExecute = true }); p.WaitForExit(); if (p.ExitCode != 0) throw new InvalidOperationException("WebView2 Runtime installer failed with exit code " + p.ExitCode);
-    }
-    static bool RuntimeInstalled() { string id = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"; string[] keys = { @"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\" + id, @"SOFTWARE\Microsoft\EdgeUpdate\Clients\" + id }; foreach (RegistryKey root in new RegistryKey[] { Registry.LocalMachine, Registry.CurrentUser }) foreach (string key in keys) try { using (RegistryKey k = root.OpenSubKey(key)) { string pv = k == null ? null : Convert.ToString(k.GetValue("pv")); if (!String.IsNullOrEmpty(pv) && pv != "0.0.0.0") return true; } } catch { } return false; }
-    static void MakeShortcut() { string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Windows", "Start Menu", "Programs"); Directory.CreateDirectory(dir); Type t = Type.GetTypeFromProgID("WScript.Shell"); dynamic shell = Activator.CreateInstance(t); dynamic link = shell.CreateShortcut(Path.Combine(dir, "MultiSeatHost.lnk")); link.TargetPath = Path.Combine(Root, "MultiSeatHost.exe"); link.WorkingDirectory = Root; link.Save(); WriteLog("Start Menu shortcut created."); }
-    static string Hash(string path) { using (SHA256 h = SHA256.Create()) using (FileStream f = File.OpenRead(path)) { StringBuilder s = new StringBuilder(); foreach (byte b in h.ComputeHash(f)) s.Append(b.ToString("X2")); return s.ToString(); } }
-    static void WriteLog(string m) { try { Directory.CreateDirectory(Path.GetDirectoryName(Log)); File.AppendAllText(Log, DateTime.Now.ToString("o") + " " + m + Environment.NewLine, Encoding.UTF8); } catch { } }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WINTRUST_FILE_INFO { public uint cbStruct; public string pcwszFilePath; public IntPtr hFile; public IntPtr pgKnownSubject; }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WINTRUST_DATA { public uint cbStruct; public IntPtr pPolicyCallbackData, pSIPClientData; public uint dwUIChoice, fdwRevocationChecks, dwUnionChoice; public IntPtr pFile; public uint dwStateAction; public IntPtr hWVTStateData; public IntPtr pwszURLReference; public uint dwProvFlags, dwUIContext; }
-    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)] static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid action, ref WINTRUST_DATA data);
-    static bool WinVerifyTrust(string path) { WINTRUST_FILE_INFO fi = new WINTRUST_FILE_INFO(); fi.cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)); fi.pcwszFilePath = path; IntPtr p = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WINTRUST_FILE_INFO))); Marshal.StructureToPtr(fi, p, false); try { WINTRUST_DATA d = new WINTRUST_DATA(); d.cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_DATA)); d.dwUIChoice = 2; d.fdwRevocationChecks = 0; d.dwUnionChoice = 1; d.pFile = p; d.dwStateAction = 0; d.dwProvFlags = 0x00000010; return WinVerifyTrust(IntPtr.Zero, new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE"), ref d) == 0; } finally { Marshal.FreeHGlobal(p); } }
+    private static void InstallApplication()
+    {
+        setupStarted = true;
+        VerifyPayload();
+        privateDriverBuild = PayloadContains("LOCAL-TEST-ONLY.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
+        WriteLog("App setup started.");
+
+        if (Process.GetProcessesByName("MultiSeatHost").Length > 0)
+            throw new InvalidOperationException("MultiSeatHost is already running. Your current installation was not changed.");
+
+        Directory.CreateDirectory(ProgramsDirectory);
+        string stageDirectory = Path.Combine(ProgramsDirectory, ".MultiSeatHost-stage-" + Guid.NewGuid().ToString("N"));
+        string backupDirectory = Path.Combine(ProgramsDirectory, ".MultiSeatHost-rollback-" + Guid.NewGuid().ToString("N"));
+        bool oldInstallMoved = false;
+        bool newInstallMoved = false;
+
+        try
+        {
+            ShowStage("Preparing the verified application files…", 10);
+            Directory.CreateDirectory(stageDirectory);
+            if (Directory.Exists(InstallDirectory))
+                CopyDirectory(InstallDirectory, stageDirectory);
+            ExtractPayload(stageDirectory);
+
+            string stagedExecutable = Path.Combine(stageDirectory, "MultiSeatHost.exe");
+            if (!File.Exists(stagedExecutable))
+                throw new InvalidDataException("The staged application executable is missing.");
+
+            ShowStage("Replacing the per-user application safely…", 55);
+            if (Directory.Exists(InstallDirectory))
+            {
+                Directory.Move(InstallDirectory, backupDirectory);
+                oldInstallMoved = true;
+            }
+
+            Directory.Move(stageDirectory, InstallDirectory);
+            newInstallMoved = true;
+            WriteLog("App files installed with same-volume folder swap.");
+
+            HandleDriver();
+            HandleWebView();
+            CreateStartMenuShortcut();
+
+            ShowStage("Starting MultiSeatHost…", 100);
+            Process.Start(new ProcessStartInfo(Path.Combine(InstallDirectory, "MultiSeatHost.exe"))
+            {
+                WorkingDirectory = InstallDirectory,
+                UseShellExecute = true
+            });
+            if (oldInstallMoved && Directory.Exists(backupDirectory))
+            {
+                try { Directory.Delete(backupDirectory, true); }
+                catch (IOException) { WriteLog("Previous application folder retained at " + backupDirectory); }
+                catch (UnauthorizedAccessException) { WriteLog("Previous application folder retained at " + backupDirectory); }
+            }
+            WriteLog("App install completed; launched as the interactive user. No reboot was requested.");
+            window.Close();
+        }
+        catch
+        {
+            if (newInstallMoved && Directory.Exists(InstallDirectory))
+                Directory.Move(InstallDirectory, stageDirectory);
+            if (oldInstallMoved && Directory.Exists(backupDirectory) && !Directory.Exists(InstallDirectory))
+                Directory.Move(backupDirectory, InstallDirectory);
+            WriteLog("Install failed; prior application folder restored when present.");
+            throw;
+        }
+        finally
+        {
+            if (Directory.Exists(stageDirectory))
+                Directory.Delete(stageDirectory, true);
+        }
+    }
+
+    private static void ExtractPayload(string destination)
+    {
+        using (Stream stream = OpenPayload())
+        using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
+        {
+            int count = Math.Max(1, archive.Entries.Count);
+            int index = 0;
+            string root = Path.GetFullPath(destination) + Path.DirectorySeparatorChar;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string target = Path.GetFullPath(Path.Combine(destination, entry.FullName));
+                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The package contains an unsafe file path.");
+                if (!String.IsNullOrEmpty(entry.Name))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    entry.ExtractToFile(target, true);
+                }
+                index++;
+                ShowStage("Preparing application files…", 10 + index * 42 / count);
+            }
+        }
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string directory in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
+        {
+            string relative = directory.Substring(source.Length + 1);
+            Directory.CreateDirectory(Path.Combine(destination, relative));
+        }
+        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string relative = file.Substring(source.Length + 1);
+            string target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            File.Copy(file, target, true);
+        }
+    }
+
+    private static bool PayloadContains(string path)
+    {
+        using (Stream stream = OpenPayload())
+        using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
+            return archive.GetEntry(path) != null;
+    }
+
+    private static void HandleDriver()
+    {
+        string installer = Path.Combine(InstallDirectory, "Support", "Interception", "install-interception.exe");
+        if (!File.Exists(installer))
+            return;
+
+        int present;
+        if (DriverState(out present))
+        {
+            WriteLog("Pinned Interception driver files have valid signatures; installation skipped.");
+            MessageBox.Show(window, "Both pinned Interception driver files are present with valid signatures. Driver installation was skipped.", "Driver setup", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        DialogResult answer = MessageBox.Show(window,
+            "Optional input routing needs the Interception kernel driver. Installing it requires administrator approval and Windows may need a restart. Setup will not restart Windows. Install or repair the driver now?",
+            "Optional driver setup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (answer != DialogResult.Yes)
+        {
+            WriteLog("User skipped optional driver installation; the app remains usable without routing.");
+            return;
+        }
+
+        try
+        {
+            if (Hash(installer) != DriverInstallerHash)
+                throw new InvalidDataException("The pinned Interception v1.0.1 installer hash check failed.");
+            WriteLog("User chose optional driver installation; requesting administrator approval.");
+            Process process = Process.Start(new ProcessStartInfo(installer, "/install") { Verb = "runas", UseShellExecute = true });
+            process.WaitForExit();
+            bool valid = DriverState(out present);
+            if (process.ExitCode == 0 && valid)
+            {
+                WriteLog("Driver installer succeeded; both pinned files have valid signatures. No restart performed.");
+                MessageBox.Show(window, "Signed driver files are installed. Windows may require a restart; setup will not restart it automatically.", "Driver setup", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                WriteLog("Driver install did not verify (exit=" + process.ExitCode + ").");
+                MessageBox.Show(window, "Driver setup did not verify. The app remains usable without routing. See " + LogPath, "Driver setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        catch (Exception exception)
+        {
+            WriteLog("Driver installation canceled or failed: " + exception.GetType().Name);
+            MessageBox.Show(window, "Administrator approval was canceled or driver setup failed. The app remains usable without routing. See " + LogPath, "Driver setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private static bool DriverState(out int present)
+    {
+        string drivers = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "drivers");
+        string[] paths = { Path.Combine(drivers, "keyboard.sys"), Path.Combine(drivers, "mouse.sys") };
+        string[] hashes = { KeyboardDriverHash, MouseDriverHash };
+        present = 0;
+        int valid = 0;
+        for (int index = 0; index < paths.Length; index++)
+        {
+            if (!File.Exists(paths[index])) continue;
+            present++;
+            if (VerifyAuthenticode(paths[index]) && Hash(paths[index]) == hashes[index]) valid++;
+        }
+        return present == 2 && valid == 2;
+    }
+
+    private static void HandleWebView()
+    {
+        if (RuntimeInstalled()) return;
+        string runtime = Path.Combine(InstallDirectory, "WebView2RuntimeInstallerX64.exe");
+        if (!File.Exists(runtime))
+        {
+            WriteLog("WebView2 Runtime missing and no offline runtime package was bundled.");
+            MessageBox.Show(window, "WebView2 Runtime is not installed and was not included. The app is installed, but WebView screens may not open until WebView2 Runtime is installed.", "WebView2 Runtime missing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (!VerifyAuthenticode(runtime))
+            throw new InvalidDataException("The bundled WebView2 Runtime installer signature is invalid.");
+        WriteLog("Launching verified Microsoft-signed WebView2 Evergreen installer.");
+        Process process = Process.Start(new ProcessStartInfo(runtime, "/silent /install") { UseShellExecute = true });
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException("WebView2 Runtime installer failed with exit code " + process.ExitCode + ". The prior application folder will be restored.");
+    }
+
+    private static bool RuntimeInstalled()
+    {
+        string id = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+        string[] keys =
+        {
+            @"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\" + id,
+            @"SOFTWARE\Microsoft\EdgeUpdate\Clients\" + id
+        };
+        RegistryKey[] roots = { Registry.LocalMachine, Registry.CurrentUser };
+        foreach (RegistryKey root in roots)
+            foreach (string key in keys)
+                try
+                {
+                    using (RegistryKey subkey = root.OpenSubKey(key))
+                    {
+                        string version = subkey == null ? null : Convert.ToString(subkey.GetValue("pv"));
+                        if (!String.IsNullOrEmpty(version) && version != "0.0.0.0") return true;
+                    }
+                }
+                catch { }
+        return false;
+    }
+
+    private static void CreateStartMenuShortcut()
+    {
+        string programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Windows", "Start Menu", "Programs");
+        Directory.CreateDirectory(programs);
+        Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+        dynamic shell = Activator.CreateInstance(shellType);
+        dynamic shortcut = shell.CreateShortcut(Path.Combine(programs, "MultiSeatHost.lnk"));
+        shortcut.TargetPath = Path.Combine(InstallDirectory, "MultiSeatHost.exe");
+        shortcut.WorkingDirectory = InstallDirectory;
+        shortcut.Save();
+        WriteLog("Start Menu shortcut created.");
+    }
+
+    private static string Hash(ZipArchiveEntry entry)
+    {
+        using (Stream stream = entry.Open())
+        using (SHA256 sha = SHA256.Create())
+        {
+            StringBuilder result = new StringBuilder();
+            foreach (byte value in sha.ComputeHash(stream)) result.Append(value.ToString("X2"));
+            return result.ToString();
+        }
+    }
+
+    private static string Hash(string path)
+    {
+        using (SHA256 sha = SHA256.Create())
+        using (FileStream stream = File.OpenRead(path))
+        {
+            StringBuilder result = new StringBuilder();
+            foreach (byte value in sha.ComputeHash(stream)) result.Append(value.ToString("X2"));
+            return result.ToString();
+        }
+    }
+
+    private static void WriteLog(string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
+            File.AppendAllText(LogPath, DateTime.Now.ToString("o") + " " + message + Environment.NewLine, Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WinTrustFileInfo
+    {
+        public uint cbStruct;
+        public string pcwszFilePath;
+        public IntPtr hFile;
+        public IntPtr pgKnownSubject;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WinTrustData
+    {
+        public uint cbStruct;
+        public IntPtr pPolicyCallbackData;
+        public IntPtr pSIPClientData;
+        public uint dwUIChoice;
+        public uint fdwRevocationChecks;
+        public uint dwUnionChoice;
+        public IntPtr pFile;
+        public uint dwStateAction;
+        public IntPtr hWVTStateData;
+        public IntPtr pwszURLReference;
+        public uint dwProvFlags;
+        public uint dwUIContext;
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern int WinVerifyTrustNative(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid action, ref WinTrustData data);
+
+    private static bool VerifyAuthenticode(string path)
+    {
+        WinTrustFileInfo fileInfo = new WinTrustFileInfo();
+        fileInfo.cbStruct = (uint)Marshal.SizeOf(typeof(WinTrustFileInfo));
+        fileInfo.pcwszFilePath = path;
+        IntPtr filePointer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WinTrustFileInfo)));
+        Marshal.StructureToPtr(fileInfo, filePointer, false);
+        try
+        {
+            WinTrustData data = new WinTrustData();
+            data.cbStruct = (uint)Marshal.SizeOf(typeof(WinTrustData));
+            data.dwUIChoice = 2;
+            data.dwUnionChoice = 1;
+            data.pFile = filePointer;
+            data.dwProvFlags = 0x00000010;
+            return WinVerifyTrustNative(IntPtr.Zero, new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE"), ref data) == 0;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(filePointer);
+        }
+    }
 }

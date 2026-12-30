@@ -6,7 +6,7 @@ This guide describes behavior to preserve from the current application while mov
 
 Keep booking internal to the local app. Preserve working-hour configuration, blocked intervals, conflict checks, patient identity, reasoned reschedule/cancellation, arrival/completion states and visit linkage. Booking, visit creation and status changes remain permission-controlled. Public booking, SMS and external calendar integrations are outside this branch's scope.
 
-The desktop host must handle local date/time and timezone consistently, reject overlapping or invalid requests on the server, and preserve history. The React/WebView UI is not the authority for authorization or conflict validation.
+The local clinic worker handles date and time, enforces permissions, rejects invalid and overlapping appointments and preserves the booking history. The existing JavaScript screens run in both WebViews.
 
 ## Reports
 

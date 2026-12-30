@@ -15,7 +15,7 @@ This guide maps existing Stage 3 clinic behavior into the `exe` desktop host. It
 - Keep stable patient identity and visit linkage with permission checks.
 - Doctor-only private notes stay private. Assistant access remains explicitly permissioned.
 - Legacy/free-text workflows must not silently attach a visit to the wrong patient.
-- Preserve audit history and references when migrating records.
+- Keep audit history and references for all new desktop records.
 
 ## Desktop integration
 

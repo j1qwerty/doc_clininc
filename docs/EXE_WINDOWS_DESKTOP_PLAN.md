@@ -1,6 +1,15 @@
 # Windows desktop (`exe`) branch plan
 
-**Status:** architecture and delivery plan. This document does not claim implementation is complete.
+**Status** — The first local Windows build is implemented. See [current evidence](POC_REPORT.md) and the [release checklist](IMPLEMENTATION_CHECKLIST.md). The remaining design below describes the target behavior and release gates.
+
+## Implementation decisions
+
+- The app uses one .NET 10 project. Kestrel listens on `127.0.0.1:5055`. Every WebView request carries a per-launch seat credential. Settings also require a doctor login.
+- Existing `public/` files publish into `wwwroot/`. Both seats load the same UI with different roles, profiles and origins of input. The host starts a bundled Node.js child connected by standard input/output to retain the existing SQLite rules. It has no listening socket.
+- On a laptop, both seats open side by side. The assistant can use just a mouse. Persistent routing requires a successful timed test and explicit enablement. A stale active marker disables automatic capture after a crash.
+- The per-user setup package contains the self-contained app. The private local variant also includes the driver installer, x64 API DLL and offline WebView2 installer. Driver installation requires an explicit choice and Windows elevation. Startup performs a passive context check. Driver failure leaves shared input available.
+- Display awareness uses the WinForms PerMonitorV2 setting. Doctor and assistant implementations share `Forms/SeatForm.cs`. `Forms/TrayManager.cs` owns the message loop, timed test and release controls.
+- The assistant pointer is a native click-through overlay. It reads the latest physical position independently of WebView2. The dispatcher combines adjacent motion samples, retaining the exact position of each click and scroll.
 
 ## 1. Goal and boundaries
 
@@ -117,7 +126,7 @@ Remove network-only modes and UI completely on this branch: LAN enrollment, devi
 | E0 — Inventory | Feature/data map, dependency audit, risk register, fresh-store design, runtime and driver licensing decisions, isolated driver feasibility spike | Existing behaviors and network-only surface are identified; old app data remains untouched; driver is tested on the current Windows 11 machine before routing is built into the host. |
 | E1 — Host shell | .NET 10 WinForms tray app, mutex, loopback Kestrel, config service, static doctor UI | Single-instance, graceful start/stop, no externally reachable port, config recovery. |
 | E2 — Displays and seats | Monitor list/identify/select, doctor and assistant WebViews, separate profiles, one-display fallback and display reconnect | Assistant remains visible on one display; correct placement on virtual/physical second display; no duplicate or orphaned windows. |
-| E3 — Clinic feature migration | Local-only APIs and existing workflows/data carried into desktop host | Role authorization, audit, persistence, backup and restore scenarios pass. |
+| E3 — Clinic feature migration | Local-only APIs and existing workflows on a fresh database | Role authorization, audit, persistence, backup and restore scenarios pass. |
 | E4 — Startup/package | User-level auto-start, publish artifacts and upgrade/rollback docs | Install/update/remove tested on clean and upgraded Windows profiles. |
 | E5 — Optional routing prototype | Capability detection, binding, bounded channel, CDP dispatch, kill switch | Driver absent/failure/overflow/shutdown all fail open; no input loss/crossover in hardware tests. |
 | E6 — Acceptance | Accessibility, security, performance, real multi-monitor and recovery review | Explicit clinic acceptance; no unsupported clinical or isolation claims. |
@@ -128,11 +137,11 @@ Do an isolated, minimal driver feasibility spike during E0 because routing is a 
 
 Automated coverage includes configuration validation/atomic writes, local API authorization and loopback binding, monitor selection logic, single-instance lifecycle, startup registration ownership, WebView profile isolation, fresh-store backups and clinic workflow regression. Static checks and unit/integration tests are required for implementation milestones. Hardware acceptance separately covers monitor hot-plug/resolution/DPI, driver-present and driver-absent behavior, distinct input devices, simultaneous seat use, kill switch, app crash, shutdown, sleep/wake and recovery. Record OS/build, device models and exact results; never label unrun hardware scenarios as passed.
 
-## Decisions to lock before implementation
+## Remaining release decisions
 
 - Confirm exact Windows 10/11 editions and choose a .NET/runtime strategy that meets the intended support promise.
 - Choose and verify an approved interception driver/binary, license and signing/distribution model, or remove routing from scope.
 - Decide whether the first release ships without per-device input routing; this is the recommended simpler fallback.
 - Define the new desktop database format, backup/restore and fresh-install upgrade path; no legacy database import is planned.
-- Decide whether one monitor should show a usable assistant window when no secondary display exists.
+- Verify any remaining display configurations on physical hardware.
 - Define supported Windows versions, display count, keyboard layouts, backup retention and clinic acceptance owner.

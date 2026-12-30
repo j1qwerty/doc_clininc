@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   clinical:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[CI]')
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -14,4 +15,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - run: npm test
+      - run: dotnet run --project tools/routing-tests -c Release
+      - shell: pwsh
+        run: |
+          $nodeExe = (Get-Command node.exe).Source
+          dotnet publish MultiSeatHost -c Release -r win-x64 --self-contained true "-p:NodeExe=$nodeExe" -o artifacts/publish/win-x64

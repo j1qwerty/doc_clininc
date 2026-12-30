@@ -1,6 +1,6 @@
 # Windows desktop acceptance scenarios
 
-**Status:** planned coverage. No desktop host or physical hardware results are claimed yet. Record evidence, build, Windows version, device configuration and limitations when each scenario is run.
+See the [POC report](POC_REPORT.md) for the completed checks. Record the build, OS version, device configuration and observed outcome for each additional run.
 
 | ID | Scenario | Expected result | Evidence type |
 | --- | --- | --- | --- |
@@ -23,6 +23,8 @@
 | INPUT-05 | Keyboard layouts, modifiers, dead keys and DPI scaling | Routed input matches the documented supported behavior and stays inside assistant viewport | Physical hardware |
 | INPUT-06 | Run pass-through probe with USB mouse, touchpad and built-in keyboard | USB mouse and keyboard IDs are reported; touchpad may remain a normal Windows device; input remains usable | Physical hardware + probe |
 | INPUT-07 | Suppress USB mouse slot 12 for 15 seconds | USB mouse stops moving the pointer while touchpad remains usable; device resumes after timeout | Physical hardware + probe |
+| INPUT-08 | Run the isolated desktop check with no driver DLL | Both windows load in shared input mode. A synthetic CDP click reaches the assistant target | WebView2 integration |
+| INPUT-09 | Run the same check with a verified mouse model and click Start | Only the matching mouse can drive the timed trial. A routed click ends the test and releases input | Physical laptop + USB mouse |
 | SEC-01 | Attempt unauthorized API and cross-origin access | Host rejects request; hidden UI is not relied on as authorization | Automated |
 
 ## Evidence log template

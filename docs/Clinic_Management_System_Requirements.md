@@ -1,7 +1,7 @@
 # Product requirements: Windows desktop branch
 
 **Branch:** `exe`<br>
-**Status:** target requirements; implementation and acceptance are pending.
+An evaluation build is available. See [current verification](POC_REPORT.md) for limits.
 
 ## Product goal
 

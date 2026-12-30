@@ -1,37 +1,31 @@
-# Doc Clinic
+# Doc Clinic for Windows
 
-Local clinic management software for a doctor and an assistant. The current `main` branch is the existing Node.js web application. The `exe` branch is a separate Windows desktop product direction built from the existing clinic workflows.
+The `exe` branch builds a Windows x64 desktop app for one doctor and one assistant. Both windows work on the laptop screen. Each has a separate sign-in and both share one new SQLite database. Use synthetic records during evaluation.
 
-## Branches
+## Start here
 
-| Branch | Purpose |
+Open `MultiSeatHost.exe` from the complete published folder, or run the [local installer](packaging/LICENSING.md). Keep the files beside the executable. The desktop build includes its own Node runtime, .NET runtime when published self-contained, and local HTML, CSS and JavaScript.
+
+1. In **Doctor**, choose two different passwords of at least 10 characters. The assistant window waits for account setup.
+2. Choose **Side by side**. The second display and keyboard can be added later.
+3. To try separate pointers, use the touchpad to click **Detect mouse**, then move only the USB mouse. Leave **Keyboard** empty. Click **Test mouse** with the touchpad, then use the green pointer to click the target in the assistant window within 30 seconds. Choose **Enable routing** if the test succeeds.
+4. Choose whether to start with Windows. Click **Open prescriptions**. Sign in to the Assistant window with the assistant password.
+5. Add a synthetic medicine in **Medicines**, issue a test prescription, then check and pack it in the assistant queue. Verify a revision by amending it from **History** and acknowledging the change in Assistant.
+
+Use **Ctrl + Alt + Shift + F12** or the tray menu’s **Release all input** to stop routing. Closing the doctor window exits both seats. Return to **Settings → Displays & input** to change screens, unbind devices, or restart the assistant. Without the driver, either window accepts ordinary shared Windows input.
+
+## Layout
+
+| Path | Responsibility |
 | --- | --- |
-| `main` | Existing Node.js app, browser interface and current deployment options. |
-| [`exe`](https://github.com/j1qwerty/doc_clininc/tree/exe) | Windows-only desktop host plan: a native WinForms shell, embedded WebView2 doctor and assistant seats, and local-only control API. The branch removes LAN, Wi-Fi, phone/tablet access, VM and remote workstation features as its implementation progresses. |
+| [MultiSeatHost](MultiSeatHost) | .NET 10 WinForms, WebView2, loopback Kestrel, displays, tray and input |
+| [public](public) | Shared vanilla UI, including the setup wizard and packing queue |
+| [server.mjs](server.mjs) and domain modules | Private SQLite worker for prescriptions, role permissions, activity, inventory, patients, billing, documents, appointments, reports and backups |
+| [packaging](packaging) | Offline setup, prerequisites and local driver packaging |
+| [tests](tests) and [tools](tools) | Synthetic clinic regression, routing checks and physical input probe |
 
-The `exe` branch starts from a checkpoint of the current app so clinic features can be carried forward. Its implementation plan is [docs/EXE_WINDOWS_DESKTOP_PLAN.md](docs/EXE_WINDOWS_DESKTOP_PLAN.md). The plan is the source of truth for scope, architecture, milestones and acceptance gates. Documentation on `exe` describes the target direction; it does not claim that the .NET desktop host is already implemented.
+Kestrel listens on `127.0.0.1:5055` and requires a per-window secret supplied by the host. The worker communicates over standard input and output. There is no LAN, phone, pairing or VM mode. The original browser app remains on `main`.
 
-## Current `main` branch
+## Build and verification
 
-`main` contains the existing local-first Node.js application. See its deployment and feature documentation on that branch. The `exe` work is intentionally isolated and does not change the `main` product direction.
-
-## `exe` branch scope at a glance
-
-- Windows 10/11 x64 desktop application with one doctor seat and an optional assistant seat on a second monitor, configured through a first-launch setup wizard.
-- .NET 10 Windows target, ASP.NET Core hosted in-process, WinForms tray/shell and WebView2 views that reuse the existing web UI where practical.
-- Loopback-only settings API and static assets. No Wi-Fi, LAN, remote clients, cloud services, VM, or network listener.
-- Monitor-aware launch, separate WebView2 profiles, local configuration, controlled auto-start, and optional per-device input routing with an explicit driver detection/install step.
-- Existing clinic workflows should be retained where technically sound. The desktop app starts with a fresh data store and does not import the Node app database.
-
-Input interception is a privileged, failure-sensitive feature. It must be isolated behind a disabled-by-default capability until driver availability, device binding, fail-open behavior and recovery controls pass the plan's acceptance gates. The app must remain usable with ordinary doctor input when interception is absent or stopped.
-
-## Documentation map on `exe`
-
-- [Windows desktop plan](docs/EXE_WINDOWS_DESKTOP_PLAN.md): authoritative plan and decisions.
-- [Requirements](docs/Clinic_Management_System_Requirements.md): product goals and Windows-only boundaries.
-- [Implementation checklist](docs/IMPLEMENTATION_CHECKLIST.md): staged work and completion evidence.
-- [Deployment guide](docs/DEPLOYMENT_GUIDE.md): development, publish and machine setup direction.
-- [Test scenarios](docs/TEST_SCENARIOS.md): acceptance coverage, including hardware-only checks.
-- Stage guides and the handoff document describe how existing clinic features map into the desktop host.
-
-Use synthetic records during development. This project is not approved for clinical use until the relevant security, workflow, backup, hardware and operational reviews are complete.
+See the [deployment guide](docs/DEPLOYMENT_GUIDE.md) for build commands, paths and recovery. See [test evidence](docs/POC_REPORT.md), [remaining work](docs/IMPLEMENTATION_CHECKLIST.md), [acceptance scenarios](docs/TEST_SCENARIOS.md) and the [design plan](docs/EXE_WINDOWS_DESKTOP_PLAN.md). Windows 10 compatibility, physical dual-seat operation and deployment rights remain open. This build is for local evaluation.

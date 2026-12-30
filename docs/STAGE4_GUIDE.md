@@ -1,6 +1,6 @@
 # Stage 4 feature migration: handover, files and printing
 
-This is a migration reference for the Windows desktop branch, not a claim that these workflows are already hosted in WebView2.
+The Windows desktop build uses the existing billing and file screens in WebView2. Physical printer acceptance is pending.
 
 ## Handover and billing
 
