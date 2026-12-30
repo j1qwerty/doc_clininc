@@ -82,24 +82,43 @@ await (Task)Call("DispatchMouse", Stroke(code:0x0800,rolling:unchecked((short)-8
 var hwheel=Json(records.Single().Payload);
 Check(hwheel.GetProperty("deltaX").GetInt32()==-80 && hwheel.GetProperty("deltaY").GetInt32()==0, "horizontal wheel payload");
 
-// Cancellation closes the dispatch reader cleanly without invoking the callback.
+// A pre-filled queue coalesces only adjacent movement positions and preserves button boundaries.
+records.Clear();
 var channelType=typeof(System.Threading.Channels.Channel);
+var loop=type.GetMethod("DispatchLoopAsync",BindingFlags.NonPublic|BindingFlags.Instance)!;
+var queuedType=type.GetNestedType("QueuedInput",BindingFlags.NonPublic)!;
+var queuedCtor=queuedType.GetConstructors(BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic).Single(c=>c.GetParameters().Length==2);
+object Queued(bool mouse, object stroke, double x=0, double y=0) {
+    var item=queuedCtor.Invoke(new[]{(object)mouse,stroke});
+    queuedType.GetProperty("X")!.SetValue(item,x);
+    queuedType.GetProperty("Y")!.SetValue(item,y);
+    return item;
+}
+var burst=channelType.GetMethods().Single(m=>m.Name=="CreateUnbounded" && m.IsGenericMethodDefinition && m.GetParameters().Length==0).MakeGenericMethod(queuedType).Invoke(null,null)!;
+var writer=burst.GetType().GetProperty("Writer")!.GetValue(burst)!;
+var tryWrite=writer.GetType().GetMethod("TryWrite")!;
+tryWrite.Invoke(writer,new[]{Queued(true,Stroke(),10d,20d)});
+tryWrite.Invoke(writer,new[]{Queued(true,Stroke(),30d,40d)});
+tryWrite.Invoke(writer,new[]{Queued(true,Stroke(),100d,120d)});
+tryWrite.Invoke(writer,new[]{Queued(true,Stroke(code:1),100d,120d)});
+tryWrite.Invoke(writer,new[]{Queued(true,Stroke(),130d,140d)});
+tryWrite.Invoke(writer,new[]{Queued(true,Stroke(),150d,160d)});
+tryWrite.Invoke(writer,new[]{Queued(true,Stroke(code:2),150d,160d)});
+writer.GetType().GetMethod("TryComplete",new[]{typeof(Exception)})!.Invoke(writer,new object?[]{null});
+var burstTask=(Task)loop.Invoke(service,new[]{burst,(object)(Func<(int Width,int Height,double Scale)>)(()=>viewport),(object)sendMethod,CancellationToken.None})!;
+await burstTask;
+var burstEvents=records.Select(r=>Json(r.Payload)).ToArray();
+Check(burstEvents.Length==4 && burstEvents[0].GetProperty("type").GetString()=="mouseMoved" && burstEvents[0].GetProperty("x").GetDouble()==100 && burstEvents[0].GetProperty("y").GetDouble()==120, "motion burst keeps newest absolute position before click");
+Check(burstEvents[1].GetProperty("type").GetString()=="mousePressed" && burstEvents[1].GetProperty("x").GetDouble()==100 && burstEvents[1].GetProperty("y").GetDouble()==120, "click follows coalesced pre-click motion");
+Check(burstEvents[2].GetProperty("type").GetString()=="mouseMoved" && burstEvents[2].GetProperty("x").GetDouble()==150 && burstEvents[2].GetProperty("y").GetDouble()==160, "motion after click coalesces up to release");
+Check(burstEvents[3].GetProperty("type").GetString()=="mouseReleased" && burstEvents[3].GetProperty("x").GetDouble()==150 && burstEvents[3].GetProperty("y").GetDouble()==160, "release follows coalesced post-click motion");
+
+// Cancellation closes the dispatch reader cleanly without invoking the callback.
 var create=channelType.GetMethods().Single(m=>m.Name=="CreateUnbounded" && m.IsGenericMethodDefinition && m.GetParameters().Length==0).MakeGenericMethod(type.GetNestedType("QueuedInput",BindingFlags.NonPublic)!);
 var channel=create.Invoke(null,null)!;
 var tokenSource=new CancellationTokenSource(); tokenSource.Cancel();
-var loop=type.GetMethod("DispatchLoopAsync",BindingFlags.NonPublic|BindingFlags.Instance)!;
 var loopTask=(Task)loop.Invoke(service,new[]{channel, (object)(Func<(int Width,int Height,double Scale)>)(()=>viewport), (object)sendMethod, tokenSource.Token})!;
 await loopTask;
 Check(loopTask.IsCompletedSuccessfully,"dispatch loop honors cancellation");
 service.Dispose();
 Console.WriteLine($"All {passed} synthetic routing checks passed.");
-
-
-
-
-
-
-
-
-
-
