@@ -11,6 +11,8 @@ public sealed partial class TrayManager
         var report = Path.Combine(AppContext.BaseDirectory, "check-result.txt");
         void Evidence(string line) => File.AppendAllText(report, line + Environment.NewLine);
         var modelPath = Path.Combine(AppContext.BaseDirectory,"mouse-model.txt");
+        var keepOpen = File.Exists(Path.Combine(AppContext.BaseDirectory,"keep-open.txt"));
+        bool stayOpen = false;
         try
         {
             for (int i=0; i<150 && !(doctor.Ready && assistant?.Ready == true); i++) await Task.Delay(100);
@@ -32,15 +34,17 @@ public sealed partial class TrayManager
                 using var prompt = new Form { Text="Doc Clinic · USB mouse test", ClientSize=new Size(460,260),
                     StartPosition=FormStartPosition.CenterScreen, TopMost=true, MaximizeBox=false, MinimizeBox=false, FormBorderStyle=FormBorderStyle.FixedDialog };
                 prompt.Controls.Add(new Label { Left=22,Top=20,Width=410,Height=170,Font=new Font("Segoe UI",11),
-                    Text="Both seats are already signed in for you.\n\n1. Use the touchpad to click Start.\n2. Immediately wiggle ONLY the USB mouse (10s window).\n3. Move the green pointer to click the target in Assistant (30s window).\n\nStop early with Ctrl + Alt + Shift + F12." });
+                    Text=keepOpen
+                        ? "Both seats are already signed in for you.\n\n1. Use the touchpad to click Start.\n2. Immediately wiggle ONLY the USB mouse (10s window).\n3. Click the target in Assistant to enable live dual-cursor routing.\n\nStop routing anytime with Ctrl + Alt + Shift + F12."
+                        : "Both seats are already signed in for you.\n\n1. Use the touchpad to click Start.\n2. Immediately wiggle ONLY the USB mouse (10s window).\n3. Move the green pointer to click the target in Assistant (30s window).\n\nStop early with Ctrl + Alt + Shift + F12." });
                 prompt.Controls.Add(new Button { Text="Start", Left=310,Top=200,Width=120,Height=36, DialogResult=DialogResult.OK });
                 prompt.Controls.Add(new Button { Text="Cancel", Left=175,Top=200,Width=120,Height=36, DialogResult=DialogResult.Cancel });
                 if (prompt.ShowDialog(doctor) != DialogResult.OK) { Evidence("Cancelled"); return; }
                 doctor.Text = "Wiggle the USB mouse now · Listening for 10 seconds";
                 await Bind(false, CancellationToken.None);
-                if (config.Current.AssistantMouseHardwareId?.Contains(expected,StringComparison.OrdinalIgnoreCase) != true)
+                if (expected != "ANY" && config.Current.AssistantMouseHardwareId?.Contains(expected,StringComparison.OrdinalIgnoreCase) != true)
                     throw new Exception("Detected a different device. No routing started.");
-                Evidence("Expected mouse detected");
+                Evidence(expected == "ANY" ? "Mouse detected" : "Expected mouse detected");
                 doctor.Text = "Use the green pointer in Assistant · Ctrl + Alt + Shift + F12 to release";
                 core.WebMessageReceived += (_,args) =>
                 {
@@ -64,6 +68,25 @@ public sealed partial class TrayManager
                 for (int i=0; i<320 && trial.Enabled; i++) await Task.Delay(100);
                 if (!trialPassed) throw new Exception(router.LastError ?? "Test ended without a routed target click.");
                 Evidence("Physical USB mouse click reached the assistant target");
+                if (keepOpen)
+                {
+                    Start(false);
+                    doctor.Text = "Doc Clinic · Doctor (live synthetic test) · Ctrl + Alt + Shift + F12 releases USB mouse";
+                    Evidence("Live dual-cursor routing enabled; windows kept open");
+                    stayOpen = true;
+                }
+            }
+            else if (keepOpen)
+            {
+                var doctorCore = doctor.Controls.OfType<WebView2>().Single().CoreWebView2;
+                var core = window.Controls.OfType<WebView2>().Single().CoreWebView2;
+                await PrepareSignedInSeats(doctorCore, core);
+                Evidence("Synthetic accounts initialized; both seats signed in");
+                await doctorCore.ExecuteScriptAsync("location.reload()");
+                await core.ExecuteScriptAsync("location.reload()");
+                doctor.Text = "Doc Clinic · Doctor (live synthetic test · shared input)";
+                Evidence("Windows kept open in shared input mode");
+                stayOpen = true;
             }
             else
             {
@@ -88,7 +111,7 @@ public sealed partial class TrayManager
             Evidence("PASS");
         }
         catch (Exception e) { Evidence("FAILED " + e.Message); }
-        finally { Stop(); ExitThread(); }
+        finally { if (!stayOpen) { Stop(); ExitThread(); } }
     }
 
     private static async Task<JsonElement> RunApi(Microsoft.Web.WebView2.Core.CoreWebView2 view, string body)

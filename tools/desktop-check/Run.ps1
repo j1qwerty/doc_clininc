@@ -1,7 +1,12 @@
-param([switch]$PhysicalMouse, [string]$DriverDll, [string]$ExpectedMouse)
+param([switch]$PhysicalMouse, [switch]$KeepOpen, [string]$DriverDll, [string]$ExpectedMouse)
 $ErrorActionPreference = 'Stop'
-if ($PhysicalMouse -and (!$DriverDll -or !$ExpectedMouse)) { throw 'Specify the x64 DLL and expected USB VID and PID.' }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+if ($PhysicalMouse -and !$DriverDll) {
+    $defaultDll = Join-Path $repo 'artifacts\publish\win-x64\interception.dll'
+    if (Test-Path -LiteralPath $defaultDll -PathType Leaf) { $DriverDll = $defaultDll }
+}
+if ($PhysicalMouse -and !$DriverDll) { throw 'Specify -DriverDll pointing to the reviewed x64 interception.dll.' }
+if ($PhysicalMouse -and !$KeepOpen -and !$ExpectedMouse) { throw 'Specify -ExpectedMouse (or use -KeepOpen to bind any single USB mouse).' }
 $caseDir = Join-Path $repo ('artifacts\desktop-check-' + [guid]::NewGuid().ToString('N'))
 $project = Join-Path $caseDir 'MultiSeatHost'
 New-Item -ItemType Directory -Path $project | Out-Null
@@ -31,7 +36,11 @@ $argsForBuild = @('build', $project, '-c', 'Release','-o',$bin,"-p:NodeExe=$((Ge
 if ($DriverDll) { $argsForBuild += "-p:InterceptionDllPath=$((Resolve-Path -LiteralPath $DriverDll).Path)" }
 & dotnet @argsForBuild
 if ($LASTEXITCODE -ne 0) { throw 'Desktop check build failed.' }
-if ($PhysicalMouse) { Set-Content -LiteralPath (Join-Path $bin 'mouse-model.txt') -Value $ExpectedMouse -Encoding ascii }
+if ($PhysicalMouse) {
+    $modelValue = if ($ExpectedMouse) { $ExpectedMouse } else { 'ANY' }
+    Set-Content -LiteralPath (Join-Path $bin 'mouse-model.txt') -Value $modelValue -Encoding ascii
+}
+if ($KeepOpen) { Set-Content -LiteralPath (Join-Path $bin 'keep-open.txt') -Value '1' -Encoding ascii }
 $child = Start-Process -FilePath (Join-Path $bin 'MultiSeatHost.exe') -WorkingDirectory $bin -PassThru
 $child.WaitForExit()
 $report = Join-Path $bin 'check-result.txt'
