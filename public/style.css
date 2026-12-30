@@ -1516,6 +1516,39 @@ button.slot.available { box-shadow: none; }
   font-weight: 650;
 }
 
+/* ---------- packing progress bar & ready highlight ---------- */
+.rx-search-wrap { max-width: 100%; flex: none; }
+.rx-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.rx-progress-track {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 999px;
+  background: #e5ecef;
+  overflow: hidden;
+}
+.rx-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 180ms ease;
+}
+.rx-progress-wrap.is-done .rx-progress-fill { background: #16a34a; }
+.rx-progress-label {
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.rx-progress-wrap.is-done .rx-progress-label { color: #166534; }
+.rx.is-ready {
+  border-color: #86efac;
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 34%);
+}
+
 /* ---------- print (unchanged output contract) ---------- */
 @media print {
   body { background: white !important; color: black !important; }
