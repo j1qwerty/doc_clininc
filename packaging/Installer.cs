@@ -28,7 +28,6 @@ internal static class Installer
     private static Label warningLabel;
     private static ProgressBar progressBar;
     private static bool setupStarted;
-    private static bool privateDriverBuild;
 
     [STAThread]
     private static int Main(string[] args)
@@ -121,20 +120,31 @@ internal static class Installer
         };
         System.Collections.Generic.HashSet<string> entries = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        string driverInstallerHash = null;
+        string driverDllHash = null;
+
         using (Stream stream = OpenPayload())
         using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
         {
             foreach (ZipArchiveEntry entry in archive.Entries)
             {
-                entries.Add(entry.FullName.Replace('\\', '/'));
-                if (entry.FullName == "MultiSeatHost.exe") containsApp = true;
-                if (entry.FullName == "Support/Interception/install-interception.exe") containsDriverInstaller = true;
-                if (entry.FullName == "interception.dll") containsDriverDll = true;
-                if (entry.FullName == "LOCAL-TEST-ONLY.txt") containsPrivateMarker = true;
-                using (Stream file = entry.Open())
+                string normalized = entry.FullName.Replace('\\', '/');
+                entries.Add(normalized);
+                if (normalized == "MultiSeatHost.exe") containsApp = true;
+                if (normalized == "Support/Interception/install-interception.exe") containsDriverInstaller = true;
+                if (normalized == "interception.dll") containsDriverDll = true;
+                if (normalized == "LOCAL-TEST-ONLY.txt") containsPrivateMarker = true;
+                if (normalized == "Support/Interception/install-interception.exe")
+                    driverInstallerHash = Hash(entry);
+                else if (normalized == "interception.dll")
+                    driverDllHash = Hash(entry);
+                else
                 {
-                    byte[] buffer = new byte[65536];
-                    while (file.Read(buffer, 0, buffer.Length) > 0) { }
+                    using (Stream file = entry.Open())
+                    {
+                        byte[] buffer = new byte[65536];
+                        while (file.Read(buffer, 0, buffer.Length) > 0) { }
+                    }
                 }
             }
         }
@@ -146,23 +156,14 @@ internal static class Installer
                 throw new InvalidDataException("A required application file is missing: " + requiredFile);
         if (containsDriverInstaller != containsDriverDll || containsDriverInstaller != containsPrivateMarker)
             throw new InvalidDataException("The optional driver package is incomplete or missing its private-build marker.");
-        if (containsDriverInstaller)
-        {
-            using (Stream stream = OpenPayload())
-            using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
-            {
-                if (Hash(archive.GetEntry("Support/Interception/install-interception.exe")) != DriverInstallerHash ||
-                    Hash(archive.GetEntry("interception.dll")) != DriverDllHash)
-                    throw new InvalidDataException("The private Interception v1.0.1 package hashes do not match the reviewed files.");
-            }
-        }
+        if (containsDriverInstaller && (driverInstallerHash != DriverInstallerHash || driverDllHash != DriverDllHash))
+            throw new InvalidDataException("The private Interception v1.0.1 package hashes do not match the reviewed files.");
     }
 
     private static void InstallApplication()
     {
         setupStarted = true;
         VerifyPayload();
-        privateDriverBuild = PayloadContains("LOCAL-TEST-ONLY.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
         WriteLog("App setup started.");
 
@@ -172,6 +173,9 @@ internal static class Installer
         Directory.CreateDirectory(ProgramsDirectory);
         string stageDirectory = Path.Combine(ProgramsDirectory, ".MultiSeatHost-stage-" + Guid.NewGuid().ToString("N"));
         string backupDirectory = Path.Combine(ProgramsDirectory, ".MultiSeatHost-rollback-" + Guid.NewGuid().ToString("N"));
+        string shortcutPath = GetStartMenuShortcutPath();
+        bool oldShortcutExisted = File.Exists(shortcutPath);
+        bool shortcutAttempted = false;
         bool oldInstallMoved = false;
         bool newInstallMoved = false;
 
@@ -179,8 +183,6 @@ internal static class Installer
         {
             ShowStage("Preparing the verified application files…", 10);
             Directory.CreateDirectory(stageDirectory);
-            if (Directory.Exists(InstallDirectory))
-                CopyDirectory(InstallDirectory, stageDirectory);
             ExtractPayload(stageDirectory);
 
             string stagedExecutable = Path.Combine(stageDirectory, "MultiSeatHost.exe");
@@ -200,36 +202,65 @@ internal static class Installer
 
             HandleDriver();
             HandleWebView();
-            CreateStartMenuShortcut();
+            shortcutAttempted = true;
+            CreateStartMenuShortcut(shortcutPath);
 
             ShowStage("Starting MultiSeatHost…", 100);
-            Process.Start(new ProcessStartInfo(Path.Combine(InstallDirectory, "MultiSeatHost.exe"))
+            try
             {
-                WorkingDirectory = InstallDirectory,
-                UseShellExecute = true
-            });
+                Process.Start(new ProcessStartInfo(Path.Combine(InstallDirectory, "MultiSeatHost.exe"))
+                {
+                    WorkingDirectory = InstallDirectory,
+                    UseShellExecute = true
+                });
+                WriteLog("App install completed; launched as the interactive user. No reboot was requested.");
+            }
+            catch (Exception launchException)
+            {
+                WriteLog("App install completed, but automatic launch failed: " + launchException.GetType().Name);
+                MessageBox.Show(window,
+                    "MultiSeatHost was installed, but it could not start automatically. Launch it from the Start Menu.\r\n\r\n" + launchException.Message,
+                    "MultiSeatHost setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
             if (oldInstallMoved && Directory.Exists(backupDirectory))
             {
                 try { Directory.Delete(backupDirectory, true); }
                 catch (IOException) { WriteLog("Previous application folder retained at " + backupDirectory); }
                 catch (UnauthorizedAccessException) { WriteLog("Previous application folder retained at " + backupDirectory); }
             }
-            WriteLog("App install completed; launched as the interactive user. No reboot was requested.");
             window.Close();
         }
         catch
         {
-            if (newInstallMoved && Directory.Exists(InstallDirectory))
-                Directory.Move(InstallDirectory, stageDirectory);
-            if (oldInstallMoved && Directory.Exists(backupDirectory) && !Directory.Exists(InstallDirectory))
-                Directory.Move(backupDirectory, InstallDirectory);
+            try
+            {
+                if (newInstallMoved && Directory.Exists(InstallDirectory))
+                    Directory.Move(InstallDirectory, stageDirectory);
+            }
+            catch (Exception rollbackException) { WriteLog("Failed to move new install out during rollback: " + rollbackException.GetType().Name); }
+            try
+            {
+                if (oldInstallMoved && Directory.Exists(backupDirectory) && !Directory.Exists(InstallDirectory))
+                    Directory.Move(backupDirectory, InstallDirectory);
+            }
+            catch (Exception rollbackException) { WriteLog("Failed to restore prior install during rollback: " + rollbackException.GetType().Name); }
+            try
+            {
+                if (shortcutAttempted && !oldShortcutExisted && File.Exists(shortcutPath))
+                    File.Delete(shortcutPath);
+            }
+            catch (Exception rollbackException) { WriteLog("Failed to remove shortcut during rollback: " + rollbackException.GetType().Name); }
             WriteLog("Install failed; prior application folder restored when present.");
             throw;
         }
         finally
         {
-            if (Directory.Exists(stageDirectory))
-                Directory.Delete(stageDirectory, true);
+            try
+            {
+                if (Directory.Exists(stageDirectory))
+                    Directory.Delete(stageDirectory, true);
+            }
+            catch (Exception cleanupException) { WriteLog("Stage cleanup skipped: " + cleanupException.GetType().Name); }
         }
     }
 
@@ -255,30 +286,6 @@ internal static class Installer
                 ShowStage("Preparing application files…", 10 + index * 42 / count);
             }
         }
-    }
-
-    private static void CopyDirectory(string source, string destination)
-    {
-        Directory.CreateDirectory(destination);
-        foreach (string directory in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
-        {
-            string relative = directory.Substring(source.Length + 1);
-            Directory.CreateDirectory(Path.Combine(destination, relative));
-        }
-        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
-        {
-            string relative = file.Substring(source.Length + 1);
-            string target = Path.Combine(destination, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(target));
-            File.Copy(file, target, true);
-        }
-    }
-
-    private static bool PayloadContains(string path)
-    {
-        using (Stream stream = OpenPayload())
-        using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read))
-            return archive.GetEntry(path) != null;
     }
 
     private static void HandleDriver()
@@ -310,6 +317,8 @@ internal static class Installer
                 throw new InvalidDataException("The pinned Interception v1.0.1 installer hash check failed.");
             WriteLog("User chose optional driver installation; requesting administrator approval.");
             Process process = Process.Start(new ProcessStartInfo(installer, "/install") { Verb = "runas", UseShellExecute = true });
+            if (process == null)
+                throw new InvalidOperationException("The driver installer process could not be started.");
             process.WaitForExit();
             bool valid = DriverState(out present);
             if (process.ExitCode == 0 && valid)
@@ -360,6 +369,8 @@ internal static class Installer
             throw new InvalidDataException("The bundled WebView2 Runtime installer signature is invalid.");
         WriteLog("Launching verified Microsoft-signed WebView2 Evergreen installer.");
         Process process = Process.Start(new ProcessStartInfo(runtime, "/silent /install") { UseShellExecute = true });
+        if (process == null)
+            throw new InvalidOperationException("The WebView2 Runtime installer could not be started. The prior application folder will be restored.");
         process.WaitForExit();
         if (process.ExitCode != 0)
             throw new InvalidOperationException("WebView2 Runtime installer failed with exit code " + process.ExitCode + ". The prior application folder will be restored.");
@@ -388,13 +399,18 @@ internal static class Installer
         return false;
     }
 
-    private static void CreateStartMenuShortcut()
+    private static string GetStartMenuShortcutPath()
     {
         string programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Windows", "Start Menu", "Programs");
-        Directory.CreateDirectory(programs);
+        return Path.Combine(programs, "MultiSeatHost.lnk");
+    }
+
+    private static void CreateStartMenuShortcut(string shortcutPath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(shortcutPath));
         Type shellType = Type.GetTypeFromProgID("WScript.Shell");
         dynamic shell = Activator.CreateInstance(shellType);
-        dynamic shortcut = shell.CreateShortcut(Path.Combine(programs, "MultiSeatHost.lnk"));
+        dynamic shortcut = shell.CreateShortcut(shortcutPath);
         shortcut.TargetPath = Path.Combine(InstallDirectory, "MultiSeatHost.exe");
         shortcut.WorkingDirectory = InstallDirectory;
         shortcut.Save();
