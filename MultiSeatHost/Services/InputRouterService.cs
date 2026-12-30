@@ -43,6 +43,31 @@ public sealed class InputRouterService : IDisposable
     public string? LastError { get { lock (gate) return lastError; } }
     public event Action? Stopped;
 
+    /// <summary>One mouse or keyboard the input driver can see, identified by hardware ID.</summary>
+    public sealed record InputDevice(string HardwareId, int Slot, bool IsMouse);
+
+    /// <summary>Non-intercepting snapshot of the connected mice and keyboards (driver slots 1..20).
+    /// No filters are set, so this is safe while routing runs and never swallows input.</summary>
+    public IReadOnlyList<InputDevice> ListDevices()
+    {
+        var list = new List<InputDevice>();
+        IntPtr ctx = Native.CreateContext();
+        if (ctx == IntPtr.Zero) throw new InvalidOperationException("Interception context is unavailable.");
+        try
+        {
+            for (int d = 1; d <= 20; d++)
+            {
+                bool mouse = Native.IsMouse(d) != 0;
+                if (!mouse && Native.IsKeyboard(d) == 0) continue;
+                string id = ReadHardwareId(ctx, d);
+                if (id.Length == 0) continue;
+                list.Add(new InputDevice(id, d, mouse));
+            }
+        }
+        finally { Native.DestroyContext(ctx); }
+        return list;
+    }
+
     public async Task<string> DetectAsync(bool keyboard, CancellationToken ct)
     {
         lock (gate)

@@ -25,87 +25,201 @@ export function ask(message) {
   });
 }
 
+// Short, human-readable label for a Windows hardware ID such as HID\VID_046D&PID_C52B\7&…
+const shortId = id => {
+  const m = /VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})/.exec(id || '');
+  return m ? `USB ${m[1].toUpperCase()}:${m[2].toUpperCase()}` : (id || '');
+};
+
 export function createDeviceUI({api,esc,toast,finish}) {
-  let host, state, screens, step, busy = false, watch;
-  const titles = ['Check this PC','Arrange windows','Connect input','Finish setup'];
-  const button = (action,label,primary=false,disabled=false) =>
-    `<button type="button" data-seat="${action}" class="${primary?'primary':''}" ${disabled?'disabled':''}>${label}</button>`;
+  let host, state, screens, devices = null, step, busy = false, watch;
+  let listening = null, bindAbort = null; // {type:'mouse'|'keyboard'} while a detection POST is in flight here
   const post = (action,body={}) => api('seat/'+action,'POST',body);
+
+  async function loadDevices() { try { devices = await api('seat/devices'); } catch { devices = null; } }
 
   async function render(el) {
     host = el;
     el.innerHTML = '<p class="muted">Checking this computer…</p>';
     try {
       [state,screens] = await Promise.all([api('seat/status'),api('seat/monitors')]);
+      await loadDevices();
       step = state.config.setupComplete ? 2 : state.config.setupStep;
       el.onclick = handle;
       draw();
     } catch(e) { el.textContent = e.message; }
   }
 
-  function draw(message='') {
-    if (!host?.isConnected) return;
+  /* ---------------- shared fragments ---------------- */
+  const button = (action,label,{primary=false,disabled=false,title=''}={}) =>
+    `<button type="button" data-seat="${action}" class="${primary?'primary':''}" ${disabled?'disabled':''} title="${esc(title)}">${label}</button>`;
+  const screenList = () => {
+    const {config:c} = state;
+    const display = screens.find(s=>s.deviceName===c.assistantMonitorDeviceName && !s.isPrimary);
+    return `<div class="seat-screens">${screens.map((s,i)=>{
+      const selected = s===display || (!display && s.isPrimary);
+      return `<button data-seat="screen" data-index="${i}" aria-pressed="${selected}" class="${selected?'is-selected':''}"><strong>${i+1}</strong><span>${s.isPrimary?'Side by side':'Assistant fullscreen'}</span><small>${s.bounds.width} × ${s.bounds.height} · ${Math.round(s.dpiScale*100)}% scale</small>${selected?'<em class="screen-check">Current</em>':''}</button>`;
+    }).join('')}</div>`;
+  };
+  const driverCard = () => {
+    const {driver} = state;
+    return `<div class="seat-health ${driver.ready?'':'warning'}"><strong>${driver.ready?'Input driver ready':'Shared input mode'}</strong>
+      <div>${esc(driver.message)}</div>${driver.ready?'':'<p>Both windows still work with ordinary input. Run setup again to repair the driver, then restart Windows if requested.</p>'}
+      <details><summary>Diagnostic log</summary><code>${esc(driver.logPath)}</code></details></div>`;
+  };
+  const deviceRow = (kind, boundId, boundLabel) => {
+    const {config:c,driver,assistantReady} = state;
+    const list = kind==='mouse' ? devices?.mice : devices?.keyboards;
+    const connected = devices && driver.ready ? `<div class="device-connected"><span class="muted">${(list||[]).length} ${(list||[]).length===1?(kind==='mouse'?'mouse':'keyboard'):(kind==='mouse'?'mice':'keyboards')} visible to the driver</span><div class="chip-row">${(list||[]).map(d=>`<span class="chip ${d.hardwareId===boundId?'active':''}" title="${esc(d.hardwareId)}">${esc(shortId(d.hardwareId))}${d.hardwareId===boundId?' · bound':''}</span>`).join('')||'<span class="muted">None detected.</span>'}</div></div>` : '';
+    const listeningHere = listening?.type===kind;
+    if (listeningHere) return `<div class="device-binding"><span class="pulse-dot" aria-hidden="true"></span><div><strong>Listening for 10 seconds…</strong><small>${kind==='mouse'?'Move only the assistant mouse.':'Press any key on the assistant keyboard.'} Keep the doctor devices still.</small></div>${button('stop','Cancel')}</div>`;
+    if (state.binding && !listening) return `<p class="flag">A device detection is already listening in another window.</p>`;
+    return `${boundId
+        ? `<div class="device-bound"><span class="badge">${esc(boundLabel)} · ${esc(shortId(boundId))}</span><small class="muted" title="${esc(boundId)}">${esc(boundId)}</small></div>`
+        : `<div class="device-bound"><span class="badge warn">Not bound</span><small class="muted">Windows controls all ${kind==='mouse'?'mice':'keyboards'} until this is bound.</small></div>`}
+      <div class="row actions">
+        ${button('bind/'+kind, boundId?'Detect a different '+kind:'Detect '+(kind==='mouse'?'mouse':'keyboard'), {primary:!boundId && kind==='mouse', disabled:state.running || !state.driver.ready, title:state.running?'Stop routing before changing bindings.':'Listen for 10 seconds and bind the device you move or press.'})}
+        ${boundId?button('unbind/'+kind,'Unbind',{disabled:state.running,title:'Stop routing first to unbind.'}):''}
+      </div>
+      ${connected}`;
+  };
+
+  /* ---------------- settings panel (after first-run setup) ---------------- */
+  function panel(message='') {
     const {config:c,driver,assistantReady,running,testing,trialPassed,error} = state;
     const active = running && !testing;
     const mouse = c.assistantMouseHardwareId, keyboard = c.assistantKeyboardHardwareId;
     const display = screens.find(s=>s.deviceName===c.assistantMonitorDeviceName && !s.isPrimary);
+    return `<div class="stack device-panel">
+      ${state.warning?`<p class="flag">${esc(state.warning)}</p>`:''}
+      ${!driver.ready?`<p class="flag">Input routing is unavailable: ${esc(driver.message)}</p>`:''}
+      <section class="card device-card">
+        <div class="device-card-head"><span class="device-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
+          <div><h2>Displays — where the assistant works</h2><p class="muted">${display?`The assistant window is fullscreen on screen ${screens.indexOf(display)+1}.`:'Both windows share the main screen, side by side.'} ${screens.length} display${screens.length===1?'':'s'} detected · Assistant window ${assistantReady?'ready':'starting'}.</p></div></div>
+        ${screenList()}
+        <div class="row">${button('monitors/identify','Identify screens',{title:'Briefly show a number on every screen.'})}${button('refresh','Refresh displays')}${button('relaunch-assistant','Restart assistant window')}</div>
+      </section>
+      <div class="device-grid">
+        <section class="card device-card">
+          <div class="device-card-head"><span class="device-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 6v4"/></svg></span>
+            <div><h2>Assistant mouse</h2><p class="muted">Bind one USB mouse to the assistant window. Others keep serving the doctor.</p></div></div>
+          ${deviceRow('mouse',mouse,'Bound')}
+        </section>
+        <section class="card device-card">
+          <div class="device-card-head"><span class="device-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg></span>
+            <div><h2>Assistant keyboard · optional</h2><p class="muted">A second keyboard can be bound the same way. A mouse alone is enough.</p></div></div>
+          ${deviceRow('keyboard',keyboard,'Bound')}
+        </section>
+        <section class="card device-card">
+          <div class="device-card-head"><span class="device-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l-3 3 3 3M19 9l3 3-3 3M9 5l6 14"/></svg></span>
+            <div><h2>Input routing</h2><p class="muted">Route the bound devices to the assistant window instead of Windows.</p></div></div>
+          <div class="seat-health ${active?'ok':testing?'testing':''}"><strong>${testing?'Pointer test in progress':active?'Routing enabled':'Windows controls all devices'}</strong>
+            <p>${testing?'Use the assistant mouse to click the target in the assistant window within 30 seconds.':active?'Bound devices drive the assistant window. Use the doctor devices here.':'Bind a mouse and run the pointer test before enabling routing.'}</p>
+            <div class="row">${running
+              ? button('stop','Stop routing',{primary:true,title:'Return all input to Windows.'})
+              : `${button('test','Test mouse',{primary:true,disabled:!driver.ready||!mouse||!assistantReady})}${trialPassed&&!running?button('enable','Enable routing',{primary:false}):''}`}${button('unbind-all','Unbind both',{disabled:!mouse&&!keyboard,title:'Clear the mouse and keyboard bindings.'})}</div>
+            <div class="row"><label>Pointer speed<select id="seat-speed">${[.5,.75,1,1.25,1.5,2,3,4].map(v=>`<option ${c.cursorSensitivity===v?'selected':''} value="${v}">${v}×</option>`).join('')}</select></label>${button('sensitivity','Apply speed',{disabled:running,title:'Stop routing before adjusting the speed.'})}</div>
+            <small>Emergency stop · <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F12</kbd> or “Release all input” in the tray.</small></div>
+        </section>
+        <section class="card device-card device-driver-card">${driverCard()}</section>
+      </div>
+      <p role="status" class="seat-message">${esc(message||(!running&&error)||'')}</p>
+    </div>`;
+  }
+
+  /* ---------------- first-run wizard (kept, restyled) ---------------- */
+  function wizard(message='') {
+    const titles = ['Check this PC','Arrange windows','Connect input','Finish setup'];
+    const {config:c,driver,assistantReady,running,testing,trialPassed} = state;
+    const active = running && !testing;
+    const mouse = c.assistantMouseHardwareId, keyboard = c.assistantKeyboardHardwareId;
+    const display = screens.find(s=>s.deviceName===c.assistantMonitorDeviceName && !s.isPrimary);
     const layout = display ? 'Assistant on screen '+(screens.indexOf(display)+1) : 'Both windows on the main screen';
-    const health = `<div class="seat-health ${driver.ready?'':'warning'}"><strong>${driver.ready?'Input driver ready':'Shared input mode'}</strong>
-      <div>${esc(driver.message)}</div>${driver.ready?'':'<p>Both windows still work with ordinary input. Run setup again to repair the driver, then restart Windows if requested.</p>'}
-      <details><summary>Diagnostic log</summary><code>${esc(driver.logPath)}</code></details></div>`;
+    const health = driverCard();
     const pages = [
       `<h2>Set up the doctor and assistant windows</h2><p>Both accounts use one clinic database on this PC. You can change these choices later in Settings.</p>
        <p>${screens.length} display${screens.length===1?'':'s'} detected · Assistant ${assistantReady?'ready':'starting'}</p>${health}`,
       `<h2>Where should the assistant work?</h2><p>Use side by side on a laptop. Connect another screen whenever you’re ready.</p>
-       <div class="seat-screens">${screens.map((s,i)=>`<button data-seat="screen" data-index="${i}" aria-pressed="${s===display||(!display&&s.isPrimary)}"><strong>${i+1}</strong>${s.isPrimary?'Side by side':'Assistant fullscreen'}<small>${s.bounds.width} × ${s.bounds.height} · ${Math.round(s.dpiScale*100)}%</small></button>`).join('')}</div>
+       ${screenList()}
        <div class="row">${button('monitors/identify','Identify screens')}${button('refresh','Refresh displays')}${button('relaunch-assistant','Restart assistant')}</div>`,
       `<h2>Assistant mouse and keyboard</h2>
        <p>Keep the touchpad and laptop keyboard for the doctor. A USB mouse is enough to try the assistant window today.</p>
-       ${health}
-       <div class="seat-line"><div><strong>Mouse</strong><small>${esc(mouse||'Use the external mouse')}</small></div>${button('bind/mouse',mouse?'Change mouse':'Detect mouse',!mouse,running||!driver.ready)}</div>
-       <div class="seat-line"><div><strong>Keyboard · optional</strong><small>${esc(keyboard||'Skip until a second keyboard is connected')}</small></div>${button('bind/keyboard',keyboard?'Change keyboard':'Detect keyboard',false,running||!driver.ready)}</div>
-       <div class="row"><label>Pointer speed<select id="seat-speed">${[.5,.75,1,1.25,1.5,2,3,4].map(v=>`<option ${c.cursorSensitivity===v?'selected':''} value="${v}">${v}×</option>`).join('')}</select></label>${button('sensitivity','Apply speed',false,running)}</div>
+       <div class="device-grid">
+         <section class="card device-card"><div class="device-card-head"><div><h3>Mouse</h3></div></div>${deviceRow('mouse',mouse,'Bound')}</section>
+         <section class="card device-card"><div class="device-card-head"><div><h3>Keyboard · optional</h3></div></div>${deviceRow('keyboard',keyboard,'Bound')}</section>
+       </div>
        <div class="seat-health"><strong>${testing?'Test in progress':active?'Routing enabled':trialPassed?'Mouse test passed':'Windows controls all devices'}</strong>
        <p>${testing?'Use the USB mouse to click the target in the assistant window within 30 seconds.':active?'Use the touchpad for this window.':'Test the pointer in the assistant window before enabling routing.'}</p>
        <div class="row">${running?button('stop','Stop routing',true):button('test','Test mouse',true,!driver.ready||!mouse||!assistantReady)}
        ${trialPassed&&!running?button('enable','Enable routing',true):''}${button('unbind-all','Unbind both',false,!mouse&&!keyboard)}</div>
        <small>Emergency stop · Ctrl + Alt + Shift + F12 or Release all input in the tray</small></div>`,
       `<h2>Your clinic is ready</h2><p>${layout}</p><p>${active?'Assistant input enabled':'Both windows use ordinary Windows input.'}</p>
-       <label class="row"><input id="start-login" type="checkbox" ${c.autoStartEnabled?'checked':''}> Start with Windows</label>
+       <label class="row check-row"><input id="start-login" type="checkbox" ${c.autoStartEnabled?'checked':''}> Start with Windows</label>
        <p class="muted">Use the tray icon to open settings, release input, or restart the assistant window.</p>`
     ];
-    host.innerHTML = `<section class="card stack seat-panel">
+    return `<section class="card stack seat-panel">
       <nav class="seat-progress" aria-label="Desktop setup">${titles.map((title,i)=>`<button data-seat="step" data-index="${i}" aria-current="${i===step?'step':'false'}">${i+1} · ${title}</button>`).join('')}</nav>
       ${state.warning?`<p class="flag">${esc(state.warning)}</p>`:''}
       ${pages[step]}
-      <p role="status" class="seat-message">${esc(message||(!running&&error)||'')}</p>
+      <p role="status" class="seat-message">${esc(message||(!running&&state.error)||'')}</p>
       <div class="row between"><div class="row">${step?button('back','Back'):''}${button('later','Finish later')}</div>${step===3?button('finish','Open prescriptions',true):button('next','Next',true,testing)}</div>
     </section>`;
+  }
+
+  function draw(message='') {
+    if (!host?.isConnected) return;
+    host.innerHTML = state.config.setupComplete ? panel(message) : wizard(message);
     clearTimeout(watch);
-    if (running || !assistantReady) watch = setTimeout(poll,1000);
+    if (state.running || !state.assistantReady || state.binding) watch = setTimeout(poll,1000);
   }
 
   async function poll() {
     if (!host?.isConnected || busy) return;
     try {
       const fresh = await api('seat/status');
-      if (fresh.running!==state.running || fresh.testing!==state.testing || fresh.assistantReady!==state.assistantReady) {
+      if (fresh.running!==state.running || fresh.testing!==state.testing || fresh.assistantReady!==state.assistantReady || fresh.binding!==state.binding) {
         state = fresh;
         draw();
-      } else if (fresh.running || !fresh.assistantReady) watch = setTimeout(poll,1000);
+      } else if (fresh.running || !fresh.assistantReady || fresh.binding) watch = setTimeout(poll,1000);
     } catch(e) { toast(e.message); }
+  }
+
+  // Bind runs with its own fetch so the doctor can cancel a listening detection.
+  async function runBind(kind) {
+    listening = {type:kind};
+    bindAbort = new AbortController();
+    draw();
+    try {
+      const r = await fetch('/api/seat/bind/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:bindAbort.signal});
+      const v = await r.json();
+      if (!r.ok) throw Error(v.error||'Device detection failed.');
+      state = v;
+    } catch(e) {
+      if (e.name==='AbortError') { state = await api('seat/status').catch(()=>state); }
+      else {
+        state = await api('seat/status').catch(()=>state);
+        listening = null; bindAbort = null;
+        draw(e.message);
+        return;
+      }
+    }
+    listening = null; bindAbort = null;
+    await loadDevices().catch(()=>{});
+    draw();
   }
 
   async function handle(e) {
     const b = e.target.closest('button[data-seat]');
     if (!b) return;
     const a = b.dataset.seat;
+    if (listening) { if (a==='stop') bindAbort?.abort(); return; }
     if (busy) { if (a==='stop') await post('stop').catch(err=>toast(err.message)); return; }
     busy = true;
     try {
-      if (step===3 && ['next','step','back','finish'].includes(a)) {
-        const enabled = host.querySelector('#start-login').checked;
-        if (enabled!==state.config.autoStartEnabled) state = await post('autostart',{enabled});
+      if (a.startsWith('bind/')) { busy = false; await runBind(a.slice(5)); return; }
+      if (!state.config.setupComplete && step===3 && ['next','step','back','finish'].includes(a)) {
+        const enabled = host.querySelector('#start-login')?.checked;
+        if (enabled!==undefined && enabled!==state.config.autoStartEnabled) state = await post('autostart',{enabled});
       }
       if (['back','next','step'].includes(a)) {
         step = a==='step'?Number(b.dataset.index):step+(a==='next'?1:-1);
@@ -123,12 +237,9 @@ export function createDeviceUI({api,esc,toast,finish}) {
       } else if (a==='sensitivity') {
         state = await post(a,{sensitivity:Number(host.querySelector('#seat-speed').value)});
       } else {
-        if (a.startsWith('bind/')) {
-          host.innerHTML = `<section class="card stack"><h2>${a==='bind/mouse'?'Move the assistant mouse':'Press a key on the external keyboard'}</h2>
-            <p>Listening for 10 seconds. Leave the doctor devices still.</p>${button('stop','Cancel')}</section>`;
-        }
         state = await post(a);
       }
+      await loadDevices().catch(()=>{});
       screens = await api('seat/monitors');
       draw();
     } catch(err) {

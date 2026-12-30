@@ -6,13 +6,36 @@ namespace MultiSeatHost.Controllers;
 
 [ApiController, Route("api/seat")]
 public sealed class SeatSettingsController(TrayManager tray, ConfigService config, MonitorService displays,
-    StartupService startup, InputRouterService router) : ControllerBase
+    StartupService startup, InputRouterService router, DriverStatus driver) : ControllerBase
 {
     public record Change(string? DeviceName=null,bool? Enabled=null,double? Sensitivity=null,int? Step=null);
     [HttpGet("status")]
     public Task<object> Status() => tray.OnUi(tray.Status);
     [HttpGet("monitors")]
     public Task<DisplayInfo[]> Monitors() => tray.OnUi(displays.List);
+
+    /// <summary>Mice and keyboards the input driver can see, for the Displays &amp; input panel.
+    /// Never sets filters, so it is safe while routing runs. Anonymous types serialize camelCase.</summary>
+    [HttpGet("devices")]
+    public IActionResult Devices()
+    {
+        if (!driver.Ready)
+            return Ok(new { driverReady = false, mice = Array.Empty<object>(), keyboards = Array.Empty<object>() });
+        try
+        {
+            var all = router.ListDevices();
+            return Ok(new
+            {
+                driverReady = true,
+                mice = all.Where(d => d.IsMouse).Select(d => new { hardwareId = d.HardwareId, slot = d.Slot }),
+                keyboards = all.Where(d => !d.IsMouse).Select(d => new { hardwareId = d.HardwareId, slot = d.Slot })
+            });
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException)
+        {
+            return BadRequest(new { error = e.Message });
+        }
+    }
 
     [HttpPost("{**actionName}")]
     public async Task<IActionResult> ChangeSeat(string actionName, Change change, CancellationToken ct)
@@ -32,6 +55,14 @@ public sealed class SeatSettingsController(TrayManager tray, ConfigService confi
                         tray.Arrange();
                         break;
                     case "bind/mouse": case "bind/keyboard": await tray.Bind(actionName == "bind/keyboard",ct); break;
+                    case "unbind/mouse":
+                        tray.Stop();
+                        config.Update(c => c with { AssistantMouseHardwareId=null, RoutingEnabled=false });
+                        break;
+                    case "unbind/keyboard":
+                        tray.Stop();
+                        config.Update(c => c with { AssistantKeyboardHardwareId=null, RoutingEnabled=false });
+                        break;
                     case "unbind-all": tray.ClearBindings(); break;
                     case "stop": tray.Stop(); break;
                     case "test": tray.Start(true); break;
