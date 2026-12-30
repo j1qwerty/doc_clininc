@@ -204,12 +204,12 @@ public sealed class TrayManager : ApplicationContext
             throw new InvalidOperationException("Complete the assistant mouse test first.");
         File.WriteAllText(marker,"Active");
         var session = ++generation;
-        if (test) { trialPassed = false; trial.Start(); }
+        if (test) { trialPassed = false; window.ResetTrial(); trial.Start(); }
         window.Notify(test ? "trial" : "routing");
         try
         {
             router.Start(c.AssistantMouseHardwareId,c.AssistantKeyboardHardwareId,c.CursorSensitivity,window.Viewport,
-                (method,payload) => Volatile.Read(ref generation) == session ? window.Dispatch(method,payload) : Task.CompletedTask);
+                (method,payload) => window.Dispatch(method,payload,() => generation == session && router.Running));
             if (!test) config.Update(old => old with { RoutingEnabled=true });
         }
         catch { Stop(); throw; }
@@ -244,7 +244,8 @@ public sealed class TrayManager : ApplicationContext
             if (!exiting) DisablePreference();
             if (!router.Running) File.Delete(marker);
         }
-        catch (IOException) { Alert("Could not save routing state. Check folder permissions."); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { Alert("Could not save routing state. Check folder permissions."); }
     }
     private void Alert(string message) => icon.ShowBalloonTip(5000,"Doc Clinic",message,ToolTipIcon.Info);
     protected override void ExitThreadCore()

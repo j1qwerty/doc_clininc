@@ -16,8 +16,6 @@ public sealed class InputRouterService : IDisposable
     private CancellationTokenSource? stop;
     private Thread? captureThread;
     private Channel<QueuedInput>? queue;
-    private Func<(int Width, int Height, double Scale)>? viewport;
-    private Func<string, object, Task>? dispatch;
     private string? wantedMouse, wantedKeyboard;
     private int mouseDevice, keyboardDevice;
     private double sensitivity;
@@ -55,7 +53,7 @@ public sealed class InputRouterService : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (stop is not null) throw new InvalidOperationException("Input routing is already running.");
             wantedMouse = mouseId; wantedKeyboard = string.IsNullOrWhiteSpace(keyboardId) ? null : keyboardId;
-            this.sensitivity = sensitivity; this.viewport = viewport; this.dispatch = dispatch;
+            this.sensitivity = sensitivity;
             lastError = null; stoppedRaised = 0;
             modifiers = mouseButtons = 0;
             capsLock = false;
@@ -91,28 +89,37 @@ public sealed class InputRouterService : IDisposable
     {
         IntPtr ctx = Native.CreateContext();
         if (ctx == IntPtr.Zero) throw new InvalidOperationException("Interception context is unavailable.");
-        Native.Predicate kp = d => Native.IsKeyboard(d), mp = d => Native.IsMouse(d);
+        Native.Predicate target = keyboard ? Native.IsKeyboard : Native.IsMouse;
         try
         {
-            Native.SetFilter(ctx, kp, 0xFFFF); Native.SetFilter(ctx, mp, 0xFFFF);
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline)
+            Native.SetFilter(ctx, target, 0xFFFF);
+            var deadline = Environment.TickCount64 + 10000;
+            while (Environment.TickCount64 < deadline)
             {
                 ct.ThrowIfCancellationRequested();
                 int d = Native.WaitWithTimeout(ctx, 100);
                 if (d <= 0) continue;
                 if (Native.IsKeyboard(d) == 0 && Native.IsMouse(d) == 0) continue;
-                string id = ReadHardwareId(ctx, d);
                 var stroke = default(Stroke);
                 if (Native.Receive(ctx, d, ref stroke, 1) <= 0) throw new IOException("Input receive failed during device detection.");
                 bool isTargetType = keyboard ? Native.IsKeyboard(d) != 0 : Native.IsMouse(d) != 0;
                 bool qualifying = keyboard ? (stroke.KeyState & KeyUp) == 0 : stroke.X != 0 || stroke.Y != 0;
                 Pass(ctx, d, ref stroke);
-                if (id.Length > 0 && isTargetType && qualifying) return id;
+                if (!isTargetType || !qualifying) continue;
+                var id = ReadHardwareId(ctx, d);
+                if (id.Length == 0) continue;
+                for (int slot = 1; slot <= 20; ++slot)
+                    if (slot != d && target(slot) != 0 && ReadHardwareId(ctx,slot) == id)
+                        throw new InvalidOperationException("Two devices share that hardware ID. Use a different model for the assistant.");
+                return id;
             }
             throw new TimeoutException("No matching device input was detected within 10 seconds.");
         }
-        finally { Native.SetFilter(ctx, kp, 0); Native.SetFilter(ctx, mp, 0); Native.DestroyContext(ctx); GC.KeepAlive(kp); GC.KeepAlive(mp); }
+        finally
+        {
+            try { Native.SetFilter(ctx, target, 0); }
+            finally { Native.DestroyContext(ctx); GC.KeepAlive(target); }
+        }
     }
 
     private void CaptureMain()
@@ -125,7 +132,6 @@ public sealed class InputRouterService : IDisposable
             ctx = Native.CreateContext();
             if (ctx == IntPtr.Zero) throw new InvalidOperationException("Interception context is unavailable.");
             kp = d => Native.IsKeyboard(d); mp = d => Native.IsMouse(d);
-            Native.SetFilter(ctx, kp, 0xFFFF); Native.SetFilter(ctx, mp, 0xFFFF);
             var ids = new Dictionary<int, string>();
             var idBytes = new Dictionary<int, byte[]>();
             var idScratch = new byte[2048];
@@ -140,22 +146,44 @@ public sealed class InputRouterService : IDisposable
             }
             var mouseMatches = ids.Where(x => Native.IsMouse(x.Key) != 0 && x.Value == wantedMouse).ToArray();
             var keyMatches = wantedKeyboard is null ? Array.Empty<KeyValuePair<int, string>>() : ids.Where(x => Native.IsKeyboard(x.Key) != 0 && x.Value == wantedKeyboard).ToArray();
-            if (mouseMatches.Length != 1 || wantedKeyboard is not null && keyMatches.Length != 1)
-                throw new InvalidOperationException("A bound hardware ID is missing or matches multiple devices.");
+            if (mouseMatches.Length == 0)
+                throw new InvalidOperationException("Reconnect the assistant mouse and run Test mouse again.");
+            if (wantedKeyboard is not null && keyMatches.Length == 0)
+                throw new InvalidOperationException("Reconnect the assistant keyboard or unbind both devices to use only a mouse.");
+            if (mouseMatches.Length > 1 || keyMatches.Length > 1)
+                throw new InvalidOperationException("Two devices have the same hardware ID. Use different models for the two seats.");
             mouseDevice = mouseMatches[0].Key;
             keyboardDevice = keyMatches.Length == 1 ? keyMatches[0].Key : 0;
+            if (stop!.IsCancellationRequested) return;
+            Native.SetFilter(ctx, kp, 0xFFFF);
+            Native.SetFilter(ctx, mp, 0xFFFF);
+            long checkAt = Environment.TickCount64 + 1000;
+            bool SameDevice(int slot)
+            {
+                int count = ReadHardwareIdBytes(ctx, slot, idScratch);
+                return count > 0 && idBytes.TryGetValue(slot, out var expected) &&
+                       idScratch.AsSpan(0,count).SequenceEqual(expected);
+            }
             while (!stop!.IsCancellationRequested)
             {
+                if (Environment.TickCount64 >= checkAt)
+                {
+                    if (!SameDevice(mouseDevice) || (keyboardDevice != 0 && !SameDevice(keyboardDevice)))
+                        throw new IOException("An assistant device disconnected. Reconnect it and test routing again.");
+                    checkAt = Environment.TickCount64 + 1000;
+                }
                 int d = Native.WaitWithTimeout(ctx, 100);
                 if (d <= 0) continue;
                 bool key = Native.IsKeyboard(d) != 0, mouse = Native.IsMouse(d) != 0;
                 if (!key && !mouse) continue;
-                int currentBytes = ReadHardwareIdBytes(ctx, d, idScratch);
-                if (!idBytes.TryGetValue(d, out byte[]? expectedId)) throw new IOException("A new input device appeared while routing; routing stopped to prevent ID ambiguity.");
-                else if (currentBytes == 0 || !idScratch.AsSpan(0, currentBytes).SequenceEqual(expectedId))
-                    throw new IOException("A device changed or disappeared while routing; routing stopped.");
                 var stroke = default(Stroke);
                 if (Native.Receive(ctx, d, ref stroke, 1) <= 0) throw new IOException("Input receive failed.");
+                if (stop.IsCancellationRequested || !SameDevice(d))
+                {
+                    Pass(ctx,d,ref stroke);
+                    if (stop.IsCancellationRequested) break;
+                    throw new IOException("Input devices changed. Check the bindings and run Test mouse again.");
+                }
                 bool bound = (mouse && d == mouseDevice) || (key && d == keyboardDevice && wantedKeyboard is not null);
                 bool emergency = key && UpdateEmergency(d,stroke);
                 if (bound && !emergency)

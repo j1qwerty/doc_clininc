@@ -159,7 +159,9 @@ if (seat === 'assistant') {
       trial.innerHTML = '<h2>Assistant pointer test</h2><p>Move the green pointer with the USB mouse and click below.</p><button class="primary">I can click here</button>';
       document.body.append(trial);
       trial.oncancel = e=>e.preventDefault();
-      trial.querySelector('button').onclick = () => bridge.postMessage('trial-click');
+      trial.querySelector('button').onclick = e => {
+        if (e.isTrusted && e.detail > 0) bridge.postMessage({trialClick:true,x:e.clientX,y:e.clientY});
+      };
       trial.showModal();
     }
   });

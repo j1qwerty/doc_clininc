@@ -11,7 +11,7 @@ public class SeatForm(string role, string key) : Form
     public bool Ready { get; private set; }
     public event Action? Unavailable;
     public event Action? Loaded;
-    public event Action? TrialClicked;
+    protected virtual void ReceiveMessage(string json) { }
 
     public async Task Open()
     {
@@ -49,7 +49,7 @@ public class SeatForm(string role, string key) : Form
         core.PermissionRequested += (_,e) => e.State = CoreWebView2PermissionState.Deny;
         core.WebMessageReceived += (_,e) =>
         {
-            if (Local(e.Source) && e.WebMessageAsJson == "\"trial-click\"") TrialClicked?.Invoke();
+            if (Local(e.Source)) ReceiveMessage(e.WebMessageAsJson);
         };
         core.ProcessFailed += (_,_) =>
         {
@@ -79,6 +79,26 @@ public sealed class DoctorForm(LocalApi api) : SeatForm("Doctor",api.Doctor);
 
 public sealed class AssistantForm(LocalApi api) : SeatForm("Assistant",api.Assistant)
 {
+    public event Action? TrialClicked;
+    private (double X, double Y, long Time)? routedRelease;
+    public void ResetTrial() => routedRelease = null;
+
+    protected override void ReceiveMessage(string json)
+    {
+        if (routedRelease is not { } release || Environment.TickCount64 - release.Time > 750) return;
+        using var doc = JsonDocument.Parse(json);
+        var message = doc.RootElement;
+        if (message.ValueKind != JsonValueKind.Object ||
+            !message.TryGetProperty("trialClick", out var click) || click.ValueKind != JsonValueKind.True ||
+            !message.TryGetProperty("x", out var x) || !message.TryGetProperty("y", out var y) ||
+            x.ValueKind != JsonValueKind.Number || y.ValueKind != JsonValueKind.Number) return;
+        if (Math.Abs(release.X - x.GetDouble()) <= 1 && Math.Abs(release.Y - y.GetDouble()) <= 1)
+        {
+            ResetTrial();
+            TrialClicked?.Invoke();
+        }
+    }
+
     private sealed record Dimensions(int W, int H, double Scale);
     private volatile Dimensions size = new(0,0,1);
     public (int Width,int Height,double Scale) Viewport()
@@ -105,16 +125,21 @@ public sealed class AssistantForm(LocalApi api) : SeatForm("Assistant",api.Assis
         if (Browser != null) Measure();
     }
 
-    public async Task Dispatch(string method, object payload)
+    public async Task Dispatch(string method, object payload, Func<bool>? current = null)
     {
-        var json = JsonSerializer.Serialize(payload);
+        var data = JsonSerializer.SerializeToElement(payload);
+        var json = data.GetRawText();
         Task? sent = null;
         await InvokeAsync(() =>
         {
+            if (current != null && !current()) return;
             if (!Ready || !Visible || WindowState == FormWindowState.Minimized)
                 throw new InvalidOperationException("Assistant window is unavailable.");
+            if (method == "Input.dispatchMouseEvent" && data.GetProperty("type").GetString() == "mouseReleased" &&
+                data.GetProperty("button").GetString() == "left")
+                routedRelease = (data.GetProperty("x").GetDouble(),data.GetProperty("y").GetDouble(),Environment.TickCount64);
             sent = Browser.CoreWebView2.CallDevToolsProtocolMethodAsync(method, json);
         });
-        await sent!;
+        if (sent != null) await sent;
     }
 }
