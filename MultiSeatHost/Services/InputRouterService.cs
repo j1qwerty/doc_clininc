@@ -20,6 +20,18 @@ public sealed class InputRouterService : IDisposable
     private int mouseDevice, keyboardDevice;
     private double sensitivity;
     private double pointerX, pointerY;
+    private Func<(int Width,int Height,double Scale)>? readViewport;
+    private long latestPosition;
+    public Point Pointer
+    {
+        get
+        {
+            var packed = Interlocked.Read(ref latestPosition);
+            return new Point((int)(packed >> 32), (int)packed);
+        }
+    }
+    private void StorePosition(double x, double y) =>
+        Interlocked.Exchange(ref latestPosition, ((long)(int)x << 32) | (uint)(int)y);
     private bool capsLock;
     private readonly int[] chord = new int[21];
     private bool disposed;
@@ -59,6 +71,8 @@ public sealed class InputRouterService : IDisposable
             capsLock = false;
             Array.Clear(chord);
             var dimensions = viewport();
+            readViewport = viewport;
+            StorePosition(dimensions.Width / 2, dimensions.Height / 2);
             pointerX = dimensions.Width / (2d * dimensions.Scale);
             pointerY = dimensions.Height / (2d * dimensions.Scale);
             stop = new CancellationTokenSource();
@@ -157,6 +171,7 @@ public sealed class InputRouterService : IDisposable
             if (stop!.IsCancellationRequested) return;
             Native.SetFilter(ctx, kp, 0xFFFF);
             Native.SetFilter(ctx, mp, 0xFFFF);
+            double physicalX = Pointer.X, physicalY = Pointer.Y;
             long checkAt = Environment.TickCount64 + 1000;
             bool SameDevice(int slot)
             {
@@ -178,7 +193,9 @@ public sealed class InputRouterService : IDisposable
                 if (!key && !mouse) continue;
                 var stroke = default(Stroke);
                 if (Native.Receive(ctx, d, ref stroke, 1) <= 0) throw new IOException("Input receive failed.");
-                if (stop.IsCancellationRequested || !SameDevice(d))
+                // Check identity on button/key actions and periodically while moving.
+                // A synchronous hardware-ID query for every movement stalls high-rate mice.
+                if (stop.IsCancellationRequested || (!(mouse && stroke.State == 0) && !SameDevice(d)))
                 {
                     Pass(ctx,d,ref stroke);
                     if (stop.IsCancellationRequested) break;
@@ -189,6 +206,20 @@ public sealed class InputRouterService : IDisposable
                 if (bound && !emergency)
                 {
                     var item = new QueuedInput(mouse, stroke);
+                    if (mouse)
+                    {
+                        var vp = readViewport!();
+                        if (vp.Width <= 0 || vp.Height <= 0 || vp.Scale <= 0)
+                        {
+                            Pass(ctx,d,ref stroke);
+                            throw new IOException("Assistant window is unavailable.");
+                        }
+                        physicalX = Math.Clamp(physicalX + stroke.X * sensitivity, 0, vp.Width - 1);
+                        physicalY = Math.Clamp(physicalY + stroke.Y * sensitivity, 0, vp.Height - 1);
+                        // The visual pointer and every CDP click share one physical location.
+                        StorePosition(physicalX,physicalY);
+                        item = item with { X = physicalX / vp.Scale, Y = physicalY / vp.Scale };
+                    }
                     if (!queue!.Writer.TryWrite(item))
                     {
                         Pass(ctx, d, ref stroke); throw new IOException("Input dispatch queue overflowed; routing disabled.");
@@ -218,12 +249,27 @@ public sealed class InputRouterService : IDisposable
         if (ch is null || getViewport is null || send is null) return;
         try
         {
-            await foreach (var item in ch.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            await foreach (var next in ch.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 ct.ThrowIfCancellationRequested();
+                var item = next;
+                // Keep the newest absolute position up to the next non-movement event.
+                // Never combine across clicks, wheel ticks or keyboard strokes.
+                while (item.IsMove && ch.Reader.TryPeek(out var following) && following.IsMove)
+                {
+                    if (!ch.Reader.TryRead(out var newer)) break;
+                    item = newer;
+                }
                 var vp = getViewport();
                 if (vp.Width <= 0 || vp.Height <= 0 || vp.Scale <= 0) throw new IOException("Assistant viewport unavailable.");
-                var task = item.Mouse ? DispatchMouse(item.Stroke, vp, send) : DispatchKey(item.Stroke, send);
+                var stroke = item.Stroke;
+                if (item.Mouse)
+                {
+                    pointerX = item.X;
+                    pointerY = item.Y;
+                    stroke.X = stroke.Y = 0;
+                }
+                var task = item.Mouse ? DispatchMouse(stroke, vp, send) : DispatchKey(stroke, send);
                 await task.WaitAsync(TimeSpan.FromSeconds(2),ct).ConfigureAwait(false);
             }
         }
@@ -338,7 +384,12 @@ public sealed class InputRouterService : IDisposable
         return Math.Min((int)count, buffer.Length) & ~1;
     }
     private void RaiseStopped() { if (Interlocked.Exchange(ref stoppedRaised, 1) == 0) try { Stopped?.Invoke(); } catch { } }
-    private readonly record struct QueuedInput(bool Mouse, Stroke Stroke);
+    private readonly record struct QueuedInput(bool Mouse, Stroke Stroke)
+    {
+        public double X { get; init; }
+        public double Y { get; init; }
+        public bool IsMove => Mouse && Stroke.State == 0;
+    }
 
     [StructLayout(LayoutKind.Explicit, Size = 20)] private struct Stroke
     {

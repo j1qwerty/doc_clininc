@@ -142,20 +142,13 @@ export function createDeviceUI({api,esc,toast,finish}) {
 
 if (seat === 'assistant') {
   document.addEventListener('contextmenu',e => e.preventDefault());
-  const cursor = document.createElement('div');
-  cursor.id = 'seat2-cursor';
-  cursor.hidden = true;
-  cursor.innerHTML = '<svg viewBox="0 0 24 30" width="24" height="30"><path d="M2 2v23l6-6 5 10 5-3-5-10h9Z" fill="#097a6b" stroke="white" stroke-width="2"/></svg>';
-  document.body.append(cursor);
   let trial;
   bridge?.addEventListener('message',({data})=>{
     if (!['routing','trial','released'].includes(data)) return;
-    cursor.hidden = data==='released';
-    document.body.append(cursor);
     trial?.remove();
     if (data==='trial') {
       trial = document.createElement('dialog');
-      trial.className = 'seat-dialog';
+      trial.className = 'seat-dialog pointer-trial';
       trial.innerHTML = '<h2>Assistant pointer test</h2><p>Move the green pointer with the USB mouse and click below.</p><button class="primary">I can click here</button>';
       document.body.append(trial);
       trial.oncancel = e=>e.preventDefault();
@@ -165,12 +158,6 @@ if (seat === 'assistant') {
       trial.showModal();
     }
   });
-  document.addEventListener('mousemove',e=>{
-    if (cursor.hidden) return;
-    const top = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body;
-    if (cursor.parentNode !== top) top.append(cursor);
-    cursor.style.transform = `translate3d(${e.clientX}px,${e.clientY}px,0)`;
-  },true);
 
   // Keep form values, validation and change handlers. Use an HTML chooser for routed clicks.
   document.addEventListener('mousedown',e=>{

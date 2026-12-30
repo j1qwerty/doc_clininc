@@ -14,6 +14,7 @@ public sealed class TrayManager : ApplicationContext
     private readonly DriverStatus driver;
     private readonly DoctorForm doctor;
     private AssistantForm? assistant;
+    private AssistantPointer? pointer;
     private CancellationTokenSource? detection;
     private readonly System.Windows.Forms.Timer trial = new() { Interval = 30000 };
     private bool exiting;
@@ -210,6 +211,7 @@ public sealed class TrayManager : ApplicationContext
         {
             router.Start(c.AssistantMouseHardwareId,c.AssistantKeyboardHardwareId,c.CursorSensitivity,window.Viewport,
                 (method,payload) => window.Dispatch(method,payload,() => generation == session && router.Running));
+            pointer = new AssistantPointer(window, router);
             if (!test) config.Update(old => old with { RoutingEnabled=true });
         }
         catch { Stop(); throw; }
@@ -238,6 +240,8 @@ public sealed class TrayManager : ApplicationContext
         trial.Stop();
         router.Stop();
         generation++;
+        pointer?.Dispose();
+        pointer = null;
         if (assistant is { IsDisposed:false }) assistant.Notify("released");
         try
         {

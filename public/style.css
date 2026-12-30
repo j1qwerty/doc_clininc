@@ -743,9 +743,8 @@ button.slot.available { box-shadow: none; }
 .seat-message { color: var(--danger); }
 .seat-message:empty { display: none; }
 .seat-dialog { width: min(24rem, 90vw); }
-#seat2-cursor { pointer-events: none; position: fixed; z-index: 2147483647; inset: 0 auto auto 0;
-  margin: 0; padding: 0; width: 24px; height: 30px; background: transparent; border: 0; }
-@media print { #seat2-cursor { display: none !important; } }
+.pointer-trial button { width: 100%; min-height: 5rem; font-size: 1.15rem; }
+.pointer-trial::backdrop { backdrop-filter: none; }
 
 /* ---------- print (unchanged output contract) ---------- */
 @media print {
