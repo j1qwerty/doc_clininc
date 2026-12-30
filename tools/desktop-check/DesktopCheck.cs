@@ -149,10 +149,63 @@ public sealed partial class TrayManager
             await call('login',{role:'doctor',password:'SyntheticDoctor1'});
             if ((await call('me')).role !== 'doctor') throw Error('Doctor login');
             await call('seat/setup',{step:3,enabled:false});
-            const med = await call('medicines',{brand:'Demo',strength:'10 mg',form:'Tablet',unit:'tablet'});
-            await call('prescriptions',{key:'physical-smoke',patient:'Synthetic check',items:[
-              {medicineId:med.id,dose:'one',route:'test',frequency:'test',duration:'test',quantity:2}
-            ]});
+
+            const medDefs = [
+              {brand:'Dolo-Demo',generic:'Paracetamol',strength:'650 mg',form:'Tablet',unit:'tablet',aliases:'para,pcm,fever'},
+              {brand:'Amox-Demo',generic:'Amoxicillin',strength:'500 mg',form:'Capsule',unit:'capsule',aliases:'amox,antibiotic'},
+              {brand:'Pantop-Demo',generic:'Pantoprazole',strength:'40 mg',form:'Tablet',unit:'tablet',aliases:'pan,acidity,gas'},
+              {brand:'Cetz-Demo',generic:'Cetirizine',strength:'10 mg',form:'Tablet',unit:'tablet',aliases:'cet,allergy,cold'},
+              {brand:'ORS-Demo',generic:'Oral Rehydration Salts',strength:'21.8 g',form:'Sachet',unit:'sachet',aliases:'ors,electrolyte'},
+              {brand:'CoughSyp-Demo',generic:'Dextromethorphan',strength:'10 mg/5 ml',form:'Syrup',unit:'bottle',aliases:'cough,syp,liquid'},
+              {brand:'TearDrop-Demo',generic:'Carboxymethylcellulose',strength:'0.5%',form:'Eye Drops',unit:'bottle',aliases:'eye,drops,dry'},
+              {brand:'Mupiro-Demo',generic:'Mupirocin',strength:'2%',form:'Ointment',unit:'tube',aliases:'oint,wound,skin'},
+              {brand:'Hydro-Demo',generic:'Hydrocortisone',strength:'1%',form:'Cream',unit:'tube',aliases:'cream,rash,itch'},
+              {brand:'PainGel-Demo',generic:'Diclofenac',strength:'1%',form:'Gel',unit:'tube',aliases:'gel,pain,muscle'},
+              {brand:'CefInj-Demo',generic:'Ceftriaxone',strength:'1 g',form:'Injection',unit:'vial',aliases:'inj,iv,im'},
+              {brand:'Salbu-Demo',generic:'Salbutamol',strength:'100 mcg',form:'Inhaler',unit:'inhaler',aliases:'asthma,puff,mdi'},
+              {brand:'Nasal-Demo',generic:'Oxymetazoline',strength:'0.05%',form:'Nasal Spray',unit:'bottle',aliases:'spray,nose,blocked'},
+              {brand:'Relief-Demo',generic:'Lidocaine',strength:'5%',form:'Patch',unit:'patch',aliases:'patch,local'}
+            ];
+            const seededMeds = {};
+            for (const m of medDefs) {
+              const saved = await call('medicines', m);
+              seededMeds[m.brand] = saved.id;
+            }
+
+            const patientDefs = [
+              {name:'Demo Aarav Sharma',dob:'1991-04-12',phone:'00000-10001',notes:'Synthetic test patient (no real data)'},
+              {name:'Demo Meera Patel',dob:'1985-09-23',phone:'00000-10002',notes:'Synthetic test patient · seasonal allergy'},
+              {name:'Demo Rohan Verma',dob:'2018-02-15',phone:'00000-10003',notes:'Synthetic paediatric test patient'},
+              {name:'Demo Kavita Nair',dob:'1972-11-08',phone:'00000-10004',notes:'Synthetic follow-up test patient'},
+              {name:'Demo Kabir Joshi',dob:'2001-07-30',phone:'00000-10005',notes:'Synthetic test patient'}
+            ];
+            const seededPatients = [];
+            for (const p of patientDefs) {
+              seededPatients.push(await call('patients', p));
+            }
+            const visit1 = await call('visits', {patientId:seededPatients[0].id,label:'Demo clinic visit 1'});
+            const visit2 = await call('visits', {patientId:seededPatients[1].id,label:'Demo clinic visit 2'});
+
+            await call('prescriptions',{
+              key:'seed-rx-1',
+              patient:seededPatients[0].name,
+              visitId:visit1.id,
+              items:[
+                {medicineId:seededMeds['Dolo-Demo'],dose:'1',route:'',frequency:'1-0-1 · Morning, Night',duration:'5 days',quantity:10,instructions:'After meal'},
+                {medicineId:seededMeds['CoughSyp-Demo'],dose:'5 ml',route:'',frequency:'1-1-1 · Morning, Noon, Night',duration:'5 days',quantity:1,instructions:'Shake well · After meal'},
+                {medicineId:seededMeds['Mupiro-Demo'],dose:'',route:'',frequency:'1-0-1 · Morning, Night',duration:'7 days',quantity:1,instructions:'External use only · Apply thinly'}
+              ]
+            });
+            await call('prescriptions',{
+              key:'seed-rx-2',
+              patient:seededPatients[1].name,
+              visitId:visit2.id,
+              items:[
+                {medicineId:seededMeds['Pantop-Demo'],dose:'1',route:'',frequency:'1-0-0 · Morning',duration:'7 days',quantity:7,instructions:'Empty stomach'},
+                {medicineId:seededMeds['Nasal-Demo'],dose:'2 sprays',route:'',frequency:'1-0-1 · Morning, Night',duration:'5 days',quantity:1,instructions:'At bedtime'},
+                {medicineId:seededMeds['Salbu-Demo'],dose:'2 puffs',route:'',frequency:'SOS (As needed)',duration:'14 days',quantity:1,instructions:'Rinse mouth after'}
+              ]
+            });
             return true;
             """);
         await RunApi(assistantView,"""

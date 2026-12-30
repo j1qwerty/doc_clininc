@@ -12,7 +12,7 @@ Production `MultiSeatHost.exe` intentionally keeps separate Doctor and Assistant
 
 What happens:
 1. Uses `artifacts\publish\win-x64\interception.dll` by default (pass `-DriverDll <path>` if stored elsewhere, and optionally `-ExpectedMouse 'VID_10C4&PID_0005'` to lock to one model).
-2. Opens both **Doctor** and **Assistant** side by side, creates synthetic accounts (`SyntheticDoctor1` / `SyntheticAssistant1`), logs both seats in, and queues a synthetic prescription.
+2. Opens both **Doctor** and **Assistant** side by side, creates synthetic accounts (`SyntheticDoctor1` / `SyntheticAssistant1`), logs both seats in, and seeds 14 dummy medicines (tablet, capsule, sachet, syrup, eye drops, ointment, cream, gel, injection, inhaler, nasal spray, patch), 5 dummy patients, and 2 mixed sample prescriptions in the Assistant queue.
 3. Shows a **`Doc Clinic · USB mouse test`** dialog on top. Click **Start** with the **touchpad**, then immediately wiggle **only the USB mouse** (10s window).
 4. Click the target in **Assistant** with the green pointer. Once accepted, **live dual-cursor routing stays enabled** and both windows stay open so you can test packing/revisions in parallel.
 5. Press **Ctrl + Alt + Shift + F12** (or use **Release all input** in the tray) to release the USB mouse anytime. Close the **Doctor** window to exit.
