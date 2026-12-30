@@ -2,35 +2,31 @@
 
 ## Interception
 
-The reviewed local input is Interception v1.0.1. The repository states that non-commercial use uses LGPL terms and permits distribution of related binary assets only under the stated conditions; commercial distribution requires one of its separate commercial licenses. The API license is the one described as including an installer library for embedding installation. See the [official Interception license overview](https://github.com/oblitum/Interception#license) and its [licenses directory](https://github.com/oblitum/Interception/tree/master/licenses).
+The reviewed local input is Interception v1.0.1. Non-commercial use is subject to the repository's LGPL terms and distribution conditions; commercial distribution requires a separate applicable license. See the [official license overview](https://github.com/oblitum/Interception#license) and [licenses directory](https://github.com/oblitum/Interception/tree/master/licenses).
 
-The app does not install the kernel driver from its setup process. The optional local build only stages the x64 user DLL and the official command-line installer as support files. The option requires an explicit `-EnableLocalInterceptionTest`, verifies exact SHA-256 hashes from the locally reviewed v1.0.1 package, puts a warning in the installed folder, and names the result `LOCAL-NONREDISTRIBUTABLE`. No distribution right is asserted by this repository change. Do not publish, share, or commercially distribute a driver-containing build until the applicable written license has been obtained and reviewed.
+Driver packaging is off by default. A local test build requires `-EnableLocalInterceptionTest`, checks SHA-256 hashes for the reviewed x64 DLL and official installer, and is marked `LOCAL-NONREDISTRIBUTABLE`. No distribution right is asserted. Do not publish or share a driver-containing build until applicable written rights are obtained and reviewed. The local POC report says the official installer and user-mode DLL are unsigned, while installed driver files are signed; hashes detect substitution but do not authenticate a publisher or establish safety or licensing.
 
-The v1.0.1 installer and user-mode DLL were reported unsigned in the local POC report. The hashes pinned by the build script and `DriverService` detect accidental substitution; they do not authenticate the publisher or establish that the files are safe or licensed.
+Setup checks `keyboard.sys` and `mouse.sys` against the pinned v1.0.1 SHA-256 hashes and verifies their Authenticode signatures. If both checks pass for both files, driver installation is skipped. Otherwise it asks the user before requesting UAC elevation, checks the pinned installer hash again, and runs the official command-line installer with `/install`. It logs the result without device identifiers, validates both installed driver hashes and signatures, and reports that Windows may need a restart without forcing one. Declining or canceling leaves the app installed and usable without routing. Setup does not edit app configuration or the registry. The app checks driver context when it starts.
 
 ## WebView2 Runtime
 
-The installer can optionally bundle Microsoft's x64 Evergreen Standalone Runtime installer. The build script requires a valid Microsoft Authenticode signature. At install time, the runtime installer runs only if WebView2 is not already registered. Microsoft documents Evergreen standalone deployment for offline installs in [Distribute your app and the WebView2 Runtime](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) and provides downloads at the [official WebView2 page](https://developer.microsoft.com/microsoft-edge/webview2/).
+The installer can optionally bundle Microsoft's x64 Evergreen Standalone Runtime installer. The build requires a valid Microsoft Authenticode signature; setup verifies the embedded installer's signature again. Setup checks Microsoft's documented Runtime client registration (`{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`) and installs the bundled runtime when missing. See Microsoft's [WebView2 deployment guide](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) and [official download page](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-Without `-WebView2Installer`, the app package remains usable when WebView2 is already present; a missing runtime is left for the application startup UI to explain. Do not substitute Fixed Version runtime files without making a separate version/update decision.
+Without `-WebView2Installer`, setup explains that the prerequisite is missing and still launches the app. Do not substitute Fixed Version runtime files without a separate version and update decision.
 
-## Installer compiler
+## Installer builder
 
-The package is built with Inno Setup, which is not installed by this script. Its publisher currently asks commercial users to purchase a license; see [Inno Setup's commercial licensing page](https://jrsoftware.org/isinfo.php#license). Confirm the applicable compiler license before commercial production use.
+`build-installer.ps1` uses the inbox x64 .NET Framework `csc.exe` to compile `Installer.cs` as a WinForms executable. It embeds `MultiSeatHost-payload.zip` as a manifest resource and adds no runtime build tools. The installer does not invoke PowerShell. Run the finished executable with `--verify-only` to read and validate its embedded ZIP and required app executable without installing or changing anything.
 
-## Build example
+## Build commands
 
-```powershell
-.\packaging\build-installer.ps1 -PublishedApp .\artifacts\publish\win-x64 -WebView2Installer .\MicrosoftEdgeWebView2RuntimeInstallerX64.exe
-```
-
-Local driver test packaging (never for redistribution):
+Private local driver test build (not for redistribution):
 
 ```powershell
 .\packaging\build-installer.ps1 -PublishedApp .\artifacts\publish\win-x64 `
   -InterceptionPackage 'E:\Downloads\soft\Interception-v1.0.1-review\Interception' `
-  -WebView2Installer .\MicrosoftEdgeWebView2RuntimeInstallerX64.exe `
-  -EnableLocalInterceptionTest
+  -WebView2Installer .\artifacts\MicrosoftEdgeWebView2RuntimeInstallerX64.exe `
+  -EnableLocalInterceptionTest -OutputDirectory .\artifacts\setup-final
 ```
 
-The published input must be an x64 output folder containing `MultiSeatHost.exe`. The installer is per-user, creates shortcuts, offers a desktop shortcut, handles the optional offline WebView2 prerequisite, and launches the app after an interactive install. It does not silently install a driver or require administrator privileges for the app files.
+This creates `MultiSeatHost-LOCAL-NONREDISTRIBUTABLE-Setup.exe` and its inspectable payload ZIP. The published input must be x64 and contain `MultiSeatHost.exe`. Setup installs per-user, refuses to overwrite files while the app is running, creates a Start Menu shortcut, and launches the app as the interactive user. It never reboots automatically.
