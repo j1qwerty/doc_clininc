@@ -210,7 +210,8 @@ public sealed class TrayManager : ApplicationContext
         try
         {
             router.Start(c.AssistantMouseHardwareId,c.AssistantKeyboardHardwareId,c.CursorSensitivity,window.Viewport,
-                (method,payload) => window.Dispatch(method,payload,() => generation == session && router.Running));
+                (method,payload) => window.Dispatch(method,payload,() => generation == session && router.Running),
+                c.PointerCurve, c.TargetSlowdown, window.TargetRects);
             pointer = new AssistantPointer(window, router);
             if (!test) config.Update(old => old with { RoutingEnabled=true });
         }

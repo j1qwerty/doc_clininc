@@ -121,4 +121,49 @@ var loopTask=(Task)loop.Invoke(service,new[]{channel, (object)(Func<(int Width,i
 await loopTask;
 Check(loopTask.IsCompletedSuccessfully,"dispatch loop honors cancellation");
 service.Dispose();
+
+// PointerCurve: parsing, curves, rolling velocity reset, sub-pixel accumulation and soft target slowdown.
+Check(PointerCurve.ParseMode("linear") == PointerCurveMode.Linear, "PointerCurve parses linear");
+Check(PointerCurve.ParseMode("natural") == PointerCurveMode.Natural, "PointerCurve parses natural");
+Check(PointerCurve.ParseMode("epp") == PointerCurveMode.WindowsEpp, "PointerCurve parses epp");
+Check(PointerCurve.ParseMode("unknown") == PointerCurveMode.WindowsEpp, "PointerCurve defaults unknown mode to epp");
+
+var lin = new PointerCurve(PointerCurveMode.Linear, 1.5, targetSlowdown: false);
+var (ldx1, ldy1) = lin.Apply(10, -4, 10);
+var (ldx2, ldy2) = lin.Apply(10, -4, 12);
+Check(Math.Abs(ldx1 - 15) < 0.01 && Math.Abs(ldy1 + 6) < 0.01 && Math.Abs(ldx2 - 15) < 0.01 && Math.Abs(ldy2 + 6) < 0.01, "Linear curve applies flat sensitivity");
+
+var epp = new PointerCurve(PointerCurveMode.WindowsEpp, 1.0, targetSlowdown: false);
+var (eppSlowX, _) = epp.Apply(1, 0, 10);
+epp.Reset();
+var (eppFastX, _) = epp.Apply(40, 0, 10);
+Check(eppSlowX < 1.0 && eppFastX / 40.0 > eppSlowX, "Windows EPP slows tiny moves and accelerates flicks");
+
+var nat = new PointerCurve(PointerCurveMode.Natural, 1.0, targetSlowdown: false);
+double natSlowGain = nat.ComputeGain(0.05);
+double natMidGain = nat.ComputeGain(1.5);
+double natFastGain = nat.ComputeGain(50.0);
+Check(natSlowGain < natMidGain && natMidGain < natFastGain && natFastGain <= 2.201, "Natural curve rises smoothly and stays capped");
+
+var idleCurve = new PointerCurve(PointerCurveMode.WindowsEpp, 1.0, targetSlowdown: false);
+idleCurve.Apply(40, 0, 10);
+idleCurve.Apply(40, 0, 14);
+var (afterIdleDx, _) = idleCurve.Apply(1, 0, 200); // > 80 ms gap resets velocity history
+Check(afterIdleDx < 1.0, "Rolling velocity resets after idle gap");
+
+var revCurve = new PointerCurve(PointerCurveMode.WindowsEpp, 1.0, targetSlowdown: false);
+revCurve.Apply(40, 0, 10);
+var (afterRevDx, _) = revCurve.Apply(-1, 0, 14); // direction reversal resets velocity history
+Check(Math.Abs(afterRevDx) < 1.0, "Rolling velocity resets on direction reversal");
+
+var subCurve = new PointerCurve(PointerCurveMode.Linear, 0.333, targetSlowdown: false);
+double totalSub = 0;
+for (int i = 0; i < 30; i++) totalSub += subCurve.Apply(1, 0, i * 8).Dx;
+Check(Math.Abs(totalSub - 9.99) < 0.05, "Sub-pixel accumulation preserves fractional distance");
+
+var slowCurve = new PointerCurve(PointerCurveMode.Linear, 1.0, targetSlowdown: true);
+var (freeDx, _) = slowCurve.Apply(10, 0, 10, overTarget: false);
+var (tgtDx, _) = slowCurve.Apply(10, 0, 18, overTarget: true);
+Check(Math.Abs(freeDx - 10) < 0.01 && Math.Abs(tgtDx - 6) < 0.01, "Soft target slowdown scales motion over interactive targets");
+
 Console.WriteLine($"All {passed} synthetic routing checks passed.");

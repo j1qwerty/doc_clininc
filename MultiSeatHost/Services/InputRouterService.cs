@@ -19,6 +19,8 @@ public sealed class InputRouterService : IDisposable
     private string? wantedMouse, wantedKeyboard;
     private int mouseDevice, keyboardDevice;
     private double sensitivity;
+    private PointerCurve pointerCurve = new();
+    private Func<RectangleF[]>? readTargets;
     private double pointerX, pointerY;
     private Func<(int Width,int Height,double Scale)>? readViewport;
     private long latestPosition;
@@ -79,7 +81,8 @@ public sealed class InputRouterService : IDisposable
     }
 
     public void Start(string mouseId, string? keyboardId, double sensitivity,
-        Func<(int Width, int Height, double Scale)> viewport, Func<string, object, Task> dispatch)
+        Func<(int Width, int Height, double Scale)> viewport, Func<string, object, Task> dispatch,
+        string? curveMode = null, bool targetSlowdown = true, Func<RectangleF[]>? targets = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mouseId);
         ArgumentNullException.ThrowIfNull(viewport);
@@ -91,6 +94,8 @@ public sealed class InputRouterService : IDisposable
             if (stop is not null) throw new InvalidOperationException("Input routing is already running.");
             wantedMouse = mouseId; wantedKeyboard = string.IsNullOrWhiteSpace(keyboardId) ? null : keyboardId;
             this.sensitivity = sensitivity;
+            pointerCurve = new PointerCurve(PointerCurve.ParseMode(curveMode), sensitivity, targetSlowdown);
+            readTargets = targets;
             lastError = null; stoppedRaised = 0;
             modifiers = mouseButtons = 0;
             capsLock = false;
@@ -197,6 +202,7 @@ public sealed class InputRouterService : IDisposable
             Native.SetFilter(ctx, kp, 0xFFFF);
             Native.SetFilter(ctx, mp, 0xFFFF);
             double physicalX = Pointer.X, physicalY = Pointer.Y;
+            var motionClock = System.Diagnostics.Stopwatch.StartNew();
             long checkAt = Environment.TickCount64 + 1000;
             bool SameDevice(int slot)
             {
@@ -239,10 +245,19 @@ public sealed class InputRouterService : IDisposable
                             Pass(ctx,d,ref stroke);
                             throw new IOException("Assistant window is unavailable.");
                         }
-                        physicalX = Math.Clamp(physicalX + stroke.X * sensitivity, 0, vp.Width - 1);
-                        physicalY = Math.Clamp(physicalY + stroke.Y * sensitivity, 0, vp.Height - 1);
+                        bool overTarget = false;
+                        if (pointerCurve.TargetSlowdown && readTargets is not null)
+                        {
+                            float cssX = (float)(physicalX / vp.Scale), cssY = (float)(physicalY / vp.Scale);
+                            var rects = readTargets();
+                            for (int i = 0; i < rects.Length; i++)
+                                if (rects[i].Contains(cssX, cssY)) { overTarget = true; break; }
+                        }
+                        var (dx, dy) = pointerCurve.Apply(stroke.X, stroke.Y, motionClock.Elapsed.TotalMilliseconds, overTarget);
+                        physicalX = Math.Clamp(physicalX + dx, 0, vp.Width - 1);
+                        physicalY = Math.Clamp(physicalY + dy, 0, vp.Height - 1);
                         // The visual pointer and every CDP click share one physical location.
-                        StorePosition(physicalX,physicalY);
+                        StorePosition(physicalX, physicalY);
                         item = item with { X = physicalX / vp.Scale, Y = physicalY / vp.Scale };
                     }
                     if (!queue!.Writer.TryWrite(item))

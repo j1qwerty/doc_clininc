@@ -8,7 +8,7 @@ namespace MultiSeatHost.Controllers;
 public sealed class SeatSettingsController(TrayManager tray, ConfigService config, MonitorService displays,
     StartupService startup, InputRouterService router, DriverStatus driver) : ControllerBase
 {
-    public record Change(string? DeviceName=null,bool? Enabled=null,double? Sensitivity=null,int? Step=null);
+    public record Change(string? DeviceName=null,bool? Enabled=null,double? Sensitivity=null,int? Step=null,string? Curve=null,bool? TargetSlowdown=null);
     [HttpGet("status")]
     public Task<object> Status() => tray.OnUi(tray.Status);
     [HttpGet("monitors")]
@@ -76,6 +76,15 @@ public sealed class SeatSettingsController(TrayManager tray, ConfigService confi
                     case "sensitivity" when change.Sensitivity is >= .2 and <= 4:
                         if (router.Running) throw new InvalidOperationException("Stop routing before adjusting sensitivity.");
                         config.Update(c => c with { CursorSensitivity=change.Sensitivity.Value });
+                        break;
+                    case "pointer":
+                        if (router.Running) throw new InvalidOperationException("Stop routing before adjusting pointer feel.");
+                        config.Update(c => c with
+                        {
+                            CursorSensitivity = change.Sensitivity is >= .2 and <= 4 ? change.Sensitivity.Value : c.CursorSensitivity,
+                            PointerCurve = change.Curve != null ? PointerCurve.ModeId(PointerCurve.ParseMode(change.Curve)) : c.PointerCurve,
+                            TargetSlowdown = change.TargetSlowdown ?? c.TargetSlowdown
+                        });
                         break;
                     case "relaunch-assistant": await tray.Relaunch(); break;
                     case "setup" when change.Step is >= 0 and <= 3:

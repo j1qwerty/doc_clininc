@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../MultiSeatHost/Services/PointerCurve.cs" Link="PointerCurve.cs" />
     <Compile Include="../../MultiSeatHost/Services/InputRouterService.cs" Link="InputRouterService.cs" />
   </ItemGroup>
 </Project>

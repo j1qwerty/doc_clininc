@@ -118,7 +118,9 @@ export function createDeviceUI({api,esc,toast,finish}) {
             <div class="row">${running
               ? button('stop','Stop routing',{primary:true,title:'Return all input to Windows.'})
               : `${button('test','Test mouse',{primary:true,disabled:!driver.ready||!mouse||!assistantReady})}${trialPassed&&!running?button('enable','Enable routing',{primary:false}):''}`}${button('unbind-all','Unbind both',{disabled:!mouse&&!keyboard,title:'Clear the mouse and keyboard bindings.'})}</div>
-            <div class="row"><label>Pointer speed<select id="seat-speed">${[.5,.75,1,1.25,1.5,2,3,4].map(v=>`<option ${c.cursorSensitivity===v?'selected':''} value="${v}">${v}×</option>`).join('')}</select></label>${button('sensitivity','Apply speed',{disabled:running,title:'Stop routing before adjusting the speed.'})}</div>
+            <div class="row"><label>Pointer speed<select id="seat-speed">${[.5,.75,1,1.25,1.5,2,3,4].map(v=>`<option ${c.cursorSensitivity===v?'selected':''} value="${v}">${v}×</option>`).join('')}</select></label><label>Curve<select id="seat-curve"><option value="epp" ${(c.pointerCurve||'epp')==='epp'?'selected':''}>Windows EPP</option><option value="natural" ${c.pointerCurve==='natural'?'selected':''}>Natural (Raw Accel)</option><option value="linear" ${c.pointerCurve==='linear'?'selected':''}>Linear (flat)</option></select></label></div>
+            <label class="row check-row"><input id="seat-slowdown" type="checkbox" ${c.targetSlowdown!==false?'checked':''}> Soft slowdown over buttons &amp; inputs</label>
+            <div class="row">${button('pointer','Apply pointer feel',{disabled:running,title:'Stop routing before adjusting pointer feel.'})}</div>
             <small>Emergency stop · <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F12</kbd> or “Release all input” in the tray.</small></div>
         </section>
         <section class="card device-card device-driver-card">${driverCard()}</section>
@@ -236,6 +238,12 @@ export function createDeviceUI({api,esc,toast,finish}) {
         state = await api('seat/status');
       } else if (a==='sensitivity') {
         state = await post(a,{sensitivity:Number(host.querySelector('#seat-speed').value)});
+      } else if (a==='pointer') {
+        state = await post('pointer',{
+          sensitivity:Number(host.querySelector('#seat-speed').value),
+          curve:host.querySelector('#seat-curve').value,
+          targetSlowdown:!!host.querySelector('#seat-slowdown').checked
+        });
       } else {
         state = await post(a);
       }
@@ -301,4 +309,29 @@ if (seat === 'assistant') {
     document.body.append(dialog);
     dialog.showModal();
   },true);
+
+  // Report visible interactive rects to the host for optional soft target slowdown.
+  let lastRectsJson = '', rectTimer;
+  function sendTargetRects() {
+    if (!bridge) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const nodes = document.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[role="tab"],[role="option"]');
+    const rects = [];
+    for (const el of nodes) {
+      if (rects.length >= 200) break;
+      const r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8 || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) continue;
+      rects.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]);
+    }
+    const json = JSON.stringify(rects);
+    if (json !== lastRectsJson) {
+      lastRectsJson = json;
+      bridge.postMessage({targetRects: rects});
+    }
+  }
+  function scheduleRects() { clearTimeout(rectTimer); rectTimer = setTimeout(sendTargetRects, 180); }
+  window.addEventListener('resize', scheduleRects, {passive:true});
+  window.addEventListener('scroll', scheduleRects, {passive:true, capture:true});
+  new MutationObserver(scheduleRects).observe(document.documentElement, {childList:true, subtree:true, attributes:true, attributeFilter:['hidden','open','disabled','class']});
+  setTimeout(sendTargetRects, 600);
 }

@@ -81,15 +81,35 @@ public sealed class AssistantForm(LocalApi api) : SeatForm("Assistant",api.Assis
 {
     public event Action? TrialClicked;
     private (double X, double Y, long Time)? routedRelease;
+    private volatile RectangleF[] interactiveRects = [];
+    public RectangleF[] TargetRects() => interactiveRects;
     public void ResetTrial() => routedRelease = null;
 
     protected override void ReceiveMessage(string json)
     {
-        if (routedRelease is not { } release || Environment.TickCount64 - release.Time > 750) return;
         using var doc = JsonDocument.Parse(json);
         var message = doc.RootElement;
-        if (message.ValueKind != JsonValueKind.Object ||
-            !message.TryGetProperty("trialClick", out var click) || click.ValueKind != JsonValueKind.True ||
+        if (message.ValueKind != JsonValueKind.Object) return;
+        if (message.TryGetProperty("targetRects", out var rectArray) && rectArray.ValueKind == JsonValueKind.Array)
+        {
+            var list = new List<RectangleF>(Math.Min(rectArray.GetArrayLength(), 200));
+            foreach (var r in rectArray.EnumerateArray())
+            {
+                if (list.Count >= 200) break;
+                if (r.ValueKind == JsonValueKind.Array && r.GetArrayLength() == 4 &&
+                    r[0].ValueKind == JsonValueKind.Number && r[1].ValueKind == JsonValueKind.Number &&
+                    r[2].ValueKind == JsonValueKind.Number && r[3].ValueKind == JsonValueKind.Number)
+                {
+                    float w = r[2].GetSingle(), h = r[3].GetSingle();
+                    if (w > 0 && h > 0 && float.IsFinite(w) && float.IsFinite(h))
+                        list.Add(new RectangleF(r[0].GetSingle(), r[1].GetSingle(), w, h));
+                }
+            }
+            interactiveRects = [.. list];
+            return;
+        }
+        if (routedRelease is not { } release || Environment.TickCount64 - release.Time > 750) return;
+        if (!message.TryGetProperty("trialClick", out var click) || click.ValueKind != JsonValueKind.True ||
             !message.TryGetProperty("x", out var x) || !message.TryGetProperty("y", out var y) ||
             x.ValueKind != JsonValueKind.Number || y.ValueKind != JsonValueKind.Number) return;
         if (Math.Abs(release.X - x.GetDouble()) <= 1 && Math.Abs(release.Y - y.GetDouble()) <= 1)
