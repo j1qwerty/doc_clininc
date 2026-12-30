@@ -22,20 +22,26 @@ public sealed partial class TrayManager
                 if (!driver.Ready) throw new Exception(driver.Message);
                 var expected = File.ReadAllText(modelPath).Trim();
                 if (string.IsNullOrEmpty(expected)) throw new Exception("Expected mouse is missing.");
+                var doctorCore = doctor.Controls.OfType<WebView2>().Single().CoreWebView2;
+                var core = window.Controls.OfType<WebView2>().Single().CoreWebView2;
+                await PrepareSignedInSeats(doctorCore, core);
+                Evidence("Synthetic accounts initialized; both seats signed in");
+                await doctorCore.ExecuteScriptAsync("location.reload()");
+                await core.ExecuteScriptAsync("location.reload()");
+                await Task.Delay(800);
                 using var prompt = new Form { Text="Doc Clinic · USB mouse test", ClientSize=new Size(460,260),
-                    StartPosition=FormStartPosition.CenterParent, MaximizeBox=false, MinimizeBox=false, FormBorderStyle=FormBorderStyle.FixedDialog };
+                    StartPosition=FormStartPosition.CenterScreen, TopMost=true, MaximizeBox=false, MinimizeBox=false, FormBorderStyle=FormBorderStyle.FixedDialog };
                 prompt.Controls.Add(new Label { Left=22,Top=20,Width=410,Height=170,Font=new Font("Segoe UI",11),
-                    Text="Use the touchpad to click Start. Then move only the USB mouse within 10 seconds.\n\nUse the green pointer to click the target in Assistant. The test ends after 30 seconds or when you click the target.\n\nStop early with Ctrl + Alt + Shift + F12." });
+                    Text="Both seats are already signed in for you.\n\n1. Use the touchpad to click Start.\n2. Immediately wiggle ONLY the USB mouse (10s window).\n3. Move the green pointer to click the target in Assistant (30s window).\n\nStop early with Ctrl + Alt + Shift + F12." });
                 prompt.Controls.Add(new Button { Text="Start", Left=310,Top=200,Width=120,Height=36, DialogResult=DialogResult.OK });
                 prompt.Controls.Add(new Button { Text="Cancel", Left=175,Top=200,Width=120,Height=36, DialogResult=DialogResult.Cancel });
                 if (prompt.ShowDialog(doctor) != DialogResult.OK) { Evidence("Cancelled"); return; }
-                doctor.Text = "Move the USB mouse now · Listening for 10 seconds";
+                doctor.Text = "Wiggle the USB mouse now · Listening for 10 seconds";
                 await Bind(false, CancellationToken.None);
                 if (config.Current.AssistantMouseHardwareId?.Contains(expected,StringComparison.OrdinalIgnoreCase) != true)
                     throw new Exception("Detected a different device. No routing started.");
                 Evidence("Expected mouse detected");
                 doctor.Text = "Use the green pointer in Assistant · Ctrl + Alt + Shift + F12 to release";
-                var core = window.Controls.OfType<WebView2>().Single().CoreWebView2;
                 core.WebMessageReceived += (_,args) =>
                 {
                     var message = args.WebMessageAsJson;
@@ -85,35 +91,59 @@ public sealed partial class TrayManager
         finally { Stop(); ExitThread(); }
     }
 
+    private static async Task<JsonElement> RunApi(Microsoft.Web.WebView2.Core.CoreWebView2 view, string body)
+    {
+        await view.ExecuteScriptAsync("""
+            window.checkResult = null;
+            (async () => {
+                async function call(path, data, expected = 200) {
+                    const res = await fetch('/api/'+path, data === undefined ? {} : {
+                      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+                    });
+                    if (res.status !== expected) throw Error(path+' returned '+res.status);
+                    return res.json();
+                }
+            """ + body + """
+            })().then(value=>window.checkResult={value},err=>window.checkResult={error:err.message});
+            """);
+        for (var i=0; i<100; i++)
+        {
+            await Task.Delay(100);
+            var answer = JsonSerializer.Deserialize<JsonElement>(await view.ExecuteScriptAsync("window.checkResult"));
+            if (answer.ValueKind != JsonValueKind.Object) continue;
+            if (answer.TryGetProperty("error",out var error)) throw new Exception(error.GetString());
+            return answer.GetProperty("value");
+        }
+        throw new TimeoutException("Clinic check timed out.");
+    }
+
+    private static async Task PrepareSignedInSeats(Microsoft.Web.WebView2.Core.CoreWebView2 doctorView,
+        Microsoft.Web.WebView2.Core.CoreWebView2 assistantView)
+    {
+        await RunApi(doctorView,"""
+            if (!(await call('setup')).required) throw Error('A fresh isolated database is required.');
+            await call('setup',{doctor:'SyntheticDoctor1',assistant:'SyntheticAssistant1'});
+            await call('login',{role:'doctor',password:'SyntheticDoctor1'});
+            if ((await call('me')).role !== 'doctor') throw Error('Doctor login');
+            await call('seat/setup',{step:3,enabled:false});
+            const med = await call('medicines',{brand:'Demo',strength:'10 mg',form:'Tablet',unit:'tablet'});
+            await call('prescriptions',{key:'physical-smoke',patient:'Synthetic check',items:[
+              {medicineId:med.id,dose:'one',route:'test',frequency:'test',duration:'test',quantity:2}
+            ]});
+            return true;
+            """);
+        await RunApi(assistantView,"""
+            await call('login',{role:'assistant',password:'SyntheticAssistant1'});
+            if ((await call('me')).role !== 'assistant') throw Error('Assistant login');
+            return true;
+            """);
+    }
+
     private static async Task ExerciseClinic(Microsoft.Web.WebView2.Core.CoreWebView2 doctorView,
         Microsoft.Web.WebView2.Core.CoreWebView2 assistantView)
     {
         // Use each window's own authenticated HTTP path, never a test back door.
-        static async Task<JsonElement> Run(Microsoft.Web.WebView2.Core.CoreWebView2 view, string body)
-        {
-            await view.ExecuteScriptAsync("""
-                window.checkResult = null;
-                (async () => {
-                    async function call(path, data, expected = 200) {
-                        const res = await fetch('/api/'+path, data === undefined ? {} : {
-                          method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
-                        });
-                        if (res.status !== expected) throw Error(path+' returned '+res.status);
-                        return res.json();
-                    }
-                """ + body + """
-                })().then(value=>window.checkResult={value},err=>window.checkResult={error:err.message});
-                """);
-            for (var i=0; i<100; i++)
-            {
-                await Task.Delay(100);
-                var answer = JsonSerializer.Deserialize<JsonElement>(await view.ExecuteScriptAsync("window.checkResult"));
-                if (answer.ValueKind != JsonValueKind.Object) continue;
-                if (answer.TryGetProperty("error",out var error)) throw new Exception(error.GetString());
-                return answer.GetProperty("value");
-            }
-            throw new TimeoutException("Clinic check timed out.");
-        }
+        static Task<JsonElement> Run(Microsoft.Web.WebView2.Core.CoreWebView2 view, string body) => RunApi(view, body);
 
         var rx = await Run(doctorView,"""
             if (!(await call('setup')).required) throw Error('A fresh isolated database is required.');
