@@ -1442,6 +1442,80 @@ button.slot.available { box-shadow: none; }
 }
 .dt-ellipsis { padding: 0 0.25rem; color: var(--text-muted); }
 
+/* ---------- grouped permissions & customizable keyboard shortcuts ---------- */
+.perm-groups {
+  display: grid;
+  gap: 0.9rem;
+}
+.perm-group {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.8rem 0.9rem;
+  background: var(--surface-2);
+  display: grid;
+  gap: 0.55rem;
+}
+.perm-group-head {
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.92rem;
+}
+.permission.is-readonly {
+  cursor: default;
+  background: var(--surface);
+}
+.permission.is-readonly:hover {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.perm-state {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.1rem 0.48rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex: none;
+}
+.perm-state.on {
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+}
+.perm-state.off {
+  background: #edf1f4;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+}
+
+.shortcut-list { display: grid; gap: 0.35rem; }
+.shortcut-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.48rem 0.68rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  font-size: 0.89rem;
+}
+.shortcut-row.is-recording {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.shortcut-key {
+  min-width: 96px;
+  text-align: right;
+  font-size: 0.82rem;
+}
+.shortcut-key em {
+  color: var(--primary-hover);
+  font-style: normal;
+  font-weight: 650;
+}
+
 /* ---------- print (unchanged output contract) ---------- */
 @media print {
   body { background: white !important; color: black !important; }
