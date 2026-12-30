@@ -9,6 +9,7 @@ The `exe` branch now builds the Windows desktop host. Development system — Win
 - All 14 clinic tests passed using the isolated worker adapter. These cover roles, prescription changes, packing, inventory, patients, billing, protected documents, appointments, reports and recovery.
 - All 27 [synthetic routing checks](../tools/routing-tests/README.md) passed. They exercise the per-device emergency chord, independent modifiers, text, pointer bounds, buttons, scroll, cancellation and motion coalescing across button transitions.
 - With no driver DLL in the isolated test build, both windows loaded in shared input mode. A synthetic WebView2 mouse press and release produced a click in the assistant target.
+- After fixing installer stale-file retention on upgrade, rollback safety/shortcut cleanup, and single-pass payload verification (`e1f7ed2`), the fresh self-contained Release publish (`artifacts/publish-20261230/win-x64`) succeeded with zero warnings/errors. The isolated desktop check (`tools/desktop-check/Run.ps1`) passed (`PASS`). The rebuilt private local installer (`artifacts/release-20261230/MultiSeatHost-LOCAL-NONREDISTRIBUTABLE-Setup.exe`, 459 ZIP entries matching the prior payload layout) passed `--verify-only` with exit code 0. Clean-machine install/upgrade/uninstall tests remain open.
 
 ## Physical input evidence
 
